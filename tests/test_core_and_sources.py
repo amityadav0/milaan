@@ -192,7 +192,7 @@ def test_cost_workbook_is_read_by_headers_not_by_sheet_names_or_column_positions
     ws.append([1, None, "Box Culvert", None, 317960, 1, "x", 3, "New Construction", 2500000]); ws.append([1, None, "Pipe Culvert", None, 317020, 1, "x", 1.2, "Reconstruction", 580000])
     ws = wb.create_sheet("Abstract"); ws.append(["Sr", "Description", "Amount"])
     for i, (n, v) in enumerate([("Road work", "=100+1"), ("Drain", "=50+1"), ("Structures", "=30+1"), ("Tolling (lump sum)", 150000000)], 1): ws.append([i, f"Sub Estimate No. {i} : {n}", v])
-    ws.append([None, "Total Civil Cost:", "=SUM(C2:C5)"])
+    ws.append([None, "Total Civil Cost:", 150000153]); ws.append([None, "Total Civil Cost incl. utility shifting:", 160000000])
     ws = wb.create_sheet("Lanes"); ws.title = "Lane Configuration"; ws.append(["Sr No.", "TCS", "Total length", "Structure length"]); ws.append([1, "TCS-1", 19325, 293.5])
     ws = wb.create_sheet("old"); ws.sheet_state = "hidden"
     path = tmp_path / "Estimate.xlsx"; wb.save(path)
@@ -203,4 +203,5 @@ def test_cost_workbook_is_read_by_headers_not_by_sheet_names_or_column_positions
     assert by["MJB"][0].attrs["skew"] == 55 and by["MNB"][0].attrs["spans"] == [(2, 6.5)] and by["MNB"][0].attrs["proposal"] == "reconstruction"
     assert by["BOXC"][0].ch == 317960 and by["PIPEC"][0].attrs["proposal"] == "reconstruction"       # 'Design Chainage' wins over 'Existing Chainage'
     assert [x.attrs["item"] for x in by["HARDCODED"]] == ["4"] and by["HARDCODED"][0].attrs["amount"] == 150000000
+    assert [(x.attrs["item"], x.attrs["amount"]) for x in by["COST"]] == [("4", 150000000.0), ("TOTAL", 150000153.0)]      # one total line only
     assert by["LANE"][0].attrs == {"tcs": "TCS-1", "total": 19325.0, "structure": 293.5} and by["WBMETA"][0].attrs["hidden"] == ["old"]

@@ -263,7 +263,7 @@ def cost_xlsx(path):
         for ri, r in enumerate(sheet.iter_rows(values_only=True), 1):
             for ci, c in enumerate(r[:8]):
                 m = SUB.match(c.strip()) if isinstance(c, str) else None
-                tot = isinstance(c, str) and c.strip().lower().startswith("total civil cost")
+                tot = isinstance(c, str) and re.fullmatch(r"total civil cost\s*:?", c.strip(), re.I) and not any(x[2] == "TOTAL" for x in found)
                 if m or tot:
                     ai = next((j for j in range(ci + 1, min(len(r), ci + 6)) if r[j] is not None and r[j] != ""), ci + 1)   # a formula never computed reads as empty
                     found.append((ri, ai, "TOTAL" if tot else m.group(1), "Total Civil Cost" if tot else m.group(2).strip(), r[ai] if ai < len(r) else None))
