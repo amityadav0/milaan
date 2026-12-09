@@ -9,7 +9,7 @@ from .engine import NAMES, STRUCT
 CHECKS = {"XDOC-SPAN": "Span / length mismatch", "XDOC-ARRANGEMENT": "Span arrangement", "XDOC-MISSING": "Structure missing", "XDOC-CHAINAGE": "Chainage drift",
           "XDOC-SKEW": "Skew angle", "XDOC-CLASS": "Classification", "COUNT": "Count contradiction", "COST-CHAIN": "Cost transcription", "TCS-ARITH": "TCS arithmetic",
           "TCS-CONT": "TCS continuity", "TCS-XDOC": "TCS schedule mismatch", "PLACE": "Placement logic", "LEFTOVER": "Leftover content", "HIDDEN": "Hidden sheets",
-          "HARDCODED": "Typed-in amount", "XDOC-ATTR": "Detail differs", "INTERNAL": "Within one document", "DUPLICATE": "Listed twice", "UNREAD": "Table numbering", "EXIST-COUNT": "Existing inventory", "EXIST-ACCOUNT": "Existing structures unaccounted", "COUNT-SPLIT": "New / reconstruction split", "TCS-QTY": "Cross-section quantity", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
+          "HARDCODED": "Typed-in amount", "XDOC-ATTR": "Detail differs", "INTERNAL": "Within one document", "DUPLICATE": "Listed twice", "UNREAD": "Table numbering", "RANGE-TCS": "Stretch against TCS schedule", "EXIST-COUNT": "Existing inventory", "EXIST-ACCOUNT": "Existing structures unaccounted", "COUNT-SPLIT": "New / reconstruction split", "TCS-QTY": "Cross-section quantity", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
 SEV_FILL = {"Critical": "F8D7D3", "Major": "FBE3C8", "Minor": "D6E4FB", "Advisory": "E6E8EB"}
 
 def _exposure(F):

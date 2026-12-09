@@ -235,3 +235,15 @@ def test_schedule_a_existing_inventory():
 def test_existing_counts_in_report_text():
     f = S.existing_counts("Main Report", [(1, 1, "1.Major Bridges = 01 Nos.", "t"), (1, 2, "7. Pipe Culvert = 71 Nos. (including 02 Canal Syphon)", "t")])
     assert [(x.attrs["of"], x.attrs["n"]) for x in f] == [("MJB", 1), ("PIPEC", 71)]
+
+def test_stretch_rows_that_name_a_cross_section():
+    f = S.schedule_b(P("""
+     2.8 Service roads/Slip roads/Connecting Roads:
+                          7.50          (RHS)
+        7     337+160      337+800       640       640           7.50           1280          TCS-8A
+     2.10 Typical Cross Section (TCS) of the Project Highway
+        1    316+670 317+200            530          TCS-1           Median
+     6.1        Drainage System
+        2        320+280         321+880         1600          1600         1.50          TCS-7A
+"""))
+    assert [(x.kind, x.ch, x.ch_to, x.attrs["tcs"], x.src.where) for x in f] == [("RANGE", 337160, 337800, "TCS-8A", "clause 2.8"), ("RANGE", 320280, 321880, "TCS-7A", "clause 6.1")]

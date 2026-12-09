@@ -3,6 +3,7 @@ import re, openpyxl
 from .core import Fact, Src, CH, SPAN, SPANCHAIN, parse_spans, span_total
 
 ROW = re.compile(r"^\s*(\d{1,3})\.?\s+" + CH + r"\s+(.*)$")
+RANGEROW = re.compile(r"^\s*(\d{1,3})\s+" + CH + r"\s+" + CH + r"\s+(.*)$")
 TCSROW = re.compile(r"^\s*(\d{1,3})\s+" + CH + r"\s+" + CH + r"\s+(\d+)\s+(TCS\s*-?\s*\w+)")
 SB, MR, CE, PPT, TS, SA = "Schedule B", "Main Report", "Cost Estimate", "PATSC Presentation", "TCS Schedule", "Schedule A"
 
@@ -42,6 +43,7 @@ def _heading(ln):
     if not m or re.search(CH, ln): return None
     title = re.sub(r"\((?:clause|ref).*$", "", m[5], flags=re.I).strip(" :")
     if m[2] and not re.match(r"[A-Z][a-z]", title): return None                 # '19   2 x 30' is a row, not section 19
+    if not title[:1].isalpha(): return None                                      # '7.50   (RHS)' is a table header fragment, not clause 7.50
     words = title.split()
     if not words or len(words) > 14 or words[0].lower() in SENTENCE: title = ""  # a numbered paragraph: ends the previous table
     return (m[1] or m[2] or ""), (m[3] or m[4] or ""), title
@@ -76,7 +78,7 @@ def _classify(title, ctx):
     return None, ""
 
 def schedule_b(pages):
-    out, cur, prop, where, num, ctx = [], None, "", "", "", ""
+    out, cur, prop, where, num, ctx, topic = [], None, "", "", "", "", ""
     pages = list(pages); nxt = {(p, l): ln for p, l, ln in pages}; buf = []; prev = ""
     for p, l, ln in pages:
         buf.append(ln); buf = buf[-3:]
@@ -93,7 +95,13 @@ def schedule_b(pages):
                 cur, prop = kind, pr
                 if kind in ("MNB", "MJB") and pr: ctx = pr
             where = "clause " + " ".join(x for x in (num, sub if sub != n else "") if x)
-            if title: continue
+            if title: topic = title
+            continue
+        rg = RANGEROW.match(ln)
+        if rg and not TCSROW.match(ln):          # a from-to row that names a cross-section, outside the TCS schedule itself
+            a0, b0 = int(rg[2]) * 1000 + int(rg[3]), int(rg[4]) * 1000 + int(rg[5]); code = re.search(r"TCS\s*-?\s*(\w+)", rg[6])
+            if code and a0 < b0:
+                out.append(Fact("RANGE", a0, Src(SB, p, l, ln.strip(), where), ch_to=b0, attrs={"sr": int(rg[1]), "tcs": "TCS-" + code.group(1).upper(), "topic": topic[:60]}))
             continue
         cap = CAPTION.get(ln.strip().lower())
         if cap and (ctx or cur in ("MNB", "MJB", "BOXC")):

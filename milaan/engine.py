@@ -276,6 +276,28 @@ def passed_checks(ents, F, sources, t_sb, t_ts, passed):
         passed.append(f"Cost abstract: {len(ce) - diff} of {len(ce)} sub-estimate lines are quoted correctly outside the workbook.")
     return passed
 
+def range_checks(sources, t_sb, passed):
+    """A Schedule B table that gives a stretch and names its cross-section must agree with the TCS schedule for that stretch."""
+    out = []
+    rows = [f for f in sources.get(SB, []) if f.kind == "RANGE"]
+    if not rows or not t_sb: return out
+    ok = 0
+    for f in rows:
+        segs = [t for t in t_sb if t.ch < f.ch_to and t.ch_to > f.ch]
+        same = sum(min(t.ch_to, f.ch_to) - max(t.ch, f.ch) for t in segs if t.attrs["tcs"] == f.attrs["tcs"]); span = f.ch_to - f.ch
+        if same == span: ok += 1; continue
+        other = sorted({t.attrs["tcs"] for t in segs if t.attrs["tcs"] != f.attrs["tcs"]})
+        covered = sum(min(t.ch_to, f.ch_to) - max(t.ch, f.ch) for t in segs)
+        types = {t.attrs["tcs"] for t in t_sb}
+        what = (f"the TCS schedule has no type of that name (it has {', '.join(sorted(x for x in types if x.startswith(f.attrs['tcs'])) or sorted(other))})" if f.attrs["tcs"] not in types
+                else f"the TCS schedule assigns {', '.join(other)} to {span - same} m of it" if other else f"{span - covered} m of it lies outside the TCS schedule")
+        out.append(Finding("RANGE-TCS", "Major", f"{ch_s(f.ch)}–{ch_s(f.ch_to)} is stated as {f.attrs['tcs']} in {f.src.where}, but {what}",
+            f"{f.src.where} gives this stretch as {f.attrs['tcs']}. In the TCS schedule: " + "; ".join(f"{ch_s(t.ch)}–{ch_s(t.ch_to)} {t.attrs['tcs']}" for t in segs[:6]) + ("…" if len(segs) > 6 else "") + ".",
+            [f.src] + [t.src for t in segs if t.attrs["tcs"] != f.attrs["tcs"]][:3], {f.src.where: f.attrs["tcs"], "TCS schedule": ", ".join(sorted({t.attrs["tcs"] for t in segs})) or "none"},
+            "Make the stretch limits and cross-section agree in both tables of Schedule B.", "Internal consistency of Schedule B: the table concerned against the TCS schedule.", None, "", f"RANGE@{f.ch}@{f.src.where}", f.ch))
+    if ok: passed.append(f"Stretch tables in Schedule B: {ok} of {len(rows)} stretches that name a cross-section agree with the TCS schedule.")
+    return out
+
 def internal_checks(sources):
     """Checks inside one document: a junction below a grade separator needs a structure there, and structures of
     one type normally share one vertical clearance."""
@@ -466,7 +488,7 @@ def run_checks(sources, t_sb, t_ts, limits):
     ents = build_entities({d: [f for f in fs if f.kind in STRUCT] for d, fs in sources.items()})
     comp, ok = completeness(sources)
     passed = []
-    F = entity_checks(ents, sources, ok) + count_checks(sources, ok) + cost_checks(sources) + tcs_checks(t_sb, t_ts, ents) + tcs_quantity(sources, t_sb, passed) + internal_checks(sources) + existing_checks(sources, ok, passed) + misc_checks(sources, t_sb, limits)
+    F = entity_checks(ents, sources, ok) + count_checks(sources, ok) + cost_checks(sources) + tcs_checks(t_sb, t_ts, ents) + tcs_quantity(sources, t_sb, passed) + internal_checks(sources) + range_checks(sources, t_sb, passed) + existing_checks(sources, ok, passed) + misc_checks(sources, t_sb, limits)
     F = group_class(F)
     for c in comp:
         if c["missing_sr"]:

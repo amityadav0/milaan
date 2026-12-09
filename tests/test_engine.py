@@ -225,3 +225,11 @@ def test_existing_inventory_and_accounting():
     assert got["EXACC@CULV"].values == {"existing culverts": 92, "treated": 58, "difference": 34}
     assert got["SPLIT@BOXC"].severity == "Minor" and any(p.startswith("Existing major bridges: all 1") for p in passed)
     assert E.existing_checks({}, {}, []) == []
+
+def test_stretch_tables_against_the_tcs_schedule():
+    tcs = [T(1, 300000, 300620, "TCS-11B"), T(2, 300620, 301800, "TCS-13B"), T(3, 301800, 302450, "TCS-1")]
+    R = lambda a, b, code: Fact("RANGE", a, Src(SB, 1, 1, f"{a} {b} {code}", "clause 6.1"), ch_to=b, attrs={"sr": 1, "tcs": code, "topic": "Drainage System"})
+    passed = []
+    fs = E.range_checks({SB: [R(300000, 300620, "TCS-11B"), R(300280, 301880, "TCS-13B"), R(300620, 301800, "TCS-13"), R(302000, 302600, "TCS-1")]}, tcs, passed)
+    assert len(fs) == 3 and "1 of 4" in passed[0]
+    assert "assigns TCS-1, TCS-11B" in fs[0].title and "no type of that name (it has TCS-13B" in fs[1].title and "150 m of it lies outside" in fs[2].title

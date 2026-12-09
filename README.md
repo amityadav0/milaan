@@ -63,6 +63,7 @@ Outputs:
 | Junctions | Major junctions, minor intersections and junctions below grade separators across documents; a junction scheduled twice |
 | Within one document | A junction below a grade separator with no structure at that chainage; a vertical clearance unlike the rest of its type |
 | Table numbering | Serial numbers missing from a table; nothing is then reported as missing from that table |
+| Stretch against TCS schedule | Any Schedule B table that gives a stretch and names its cross-section (service roads, drains, pavement) against the TCS schedule |
 | Existing inventory | Existing bridges and culverts: Schedule A's table against its own summary, the report and the presentation |
 | Existing structures unaccounted | Existing structures against those retained, widened or reconstructed in the improvement table |
 | New / reconstruction split | The report's split against Schedule B's tables |
