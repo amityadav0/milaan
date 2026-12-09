@@ -31,54 +31,95 @@ def _junction(rest):
     if len(nums) >= 2: cmp["crossroad width (m)"] = float(nums[-2]); cmp["length to develop (m)"] = float(nums[-1])
     return cmp
 
-SB_SECTIONS = [
-    (r"^\s*3\.1\.1\s+Major Junctions", "UTURN", "", "3.1.1"), (r"^\s*3\.1\.2\s+Minor Intersections", "JUNC", "", "3.1.2"),
-    (r"^\s*3\.2\s+At-Grade Intersections below", "GSJ", "", "3.2"), (r"^\s*(3\.3|4)\s+[A-Z]", None, "", ""),
-    (r"^\s*2\.9\.1\s+Vehicle Overpass", "VOP", "", "2.9.1"), (r"^\s*2\.9\.2\s+Vehicle Underpass", "VUP", "new", "2.9.2"),
-    (r"^\s*2\.9\.3\s+Light Vehicle", "LVUP", "new", "2.9.3"), (r"^\s*2\.9\.4\s+Small Vehicle", "SVUP", "new", "2.9.4"),
-    (r"^\s*2\.9\.5\s+Cattle", "PUP", "new", "2.9.5"), (r"^\s*2\.9\.6\s", None, "", ""), (r"^\s*2\.9\.8\s+Flyover", "FLY", "new", "2.9.8"),
-    (r"^\s*2\.10\s", None, "", ""),
-    (r"^\s*7\.2\.2\s", "PIPEC", "new", "7.2.2"), (r"^\s*7\.2\.3\s", None, "", ""),
-    (r"^\s*7\.2\.5\s", "BOXC", "new", "7.2.5"), (r"^\s*7\.2\.6\s", None, "", ""),
-    (r"^\s*7\.2\.8\s", "BOXC", "reconstruction", "7.2.8"), (r"^\s*7\.2\.9\s", None, "", ""),
-    (r"^\s*7\.3\.1\s", "MNB", "reconstruction", "7.3.1"), (r"^\s*\(ii\)\s+Existing narrow", None, "", ""),
-    # canal syphons are scheduled with the bridges but estimated as box culverts
-    (r"^\s*\(iii\)\s+Existing canal syphon", "BOXC", "reconstruction", "7.3.1 (iii) canal syphon"),
-    (r"^\s*A\.\s+Major Bridges \(Main", "MJB", "new", "7.3.2 A"), (r"^\s*B\.\s+Minor Bridges \(Main", "MNB", "new", "7.3.2 B"),
-    (r"^\s*7\.(3\.[3-9]|4|5)\s", None, "", ""), (r"^\s*C\.\s", None, "", ""),
-]
+# ---- Schedule B: sections are recognised by the wording of their headings, never by clause number ------------------
+HEAD = re.compile(r"^\s*(?:(\d+(?:\.\d+)+)\.?|(\d{1,2})\.?|(\([ivxIVX]+\)|\([a-h]\))|([A-Z])\.)\s+(\S.*?)\s*$")
+CAPTION = {"minor bridge": "MNB", "minor bridges": "MNB", "major bridge": "MJB", "major bridges": "MJB", "canal syphon": "BOXC", "canal syphons": "BOXC"}
+SENTENCE = {"the", "all", "any", "a", "an", "in", "for", "it", "if", "where", "this", "these", "no", "overall", "lengths", "apart", "each", "such", "as", "*clear", "clear"}
+
+def _heading(ln):
+    """(number label, sub label, title) for a heading line, else None. Table rows and running sentences are not headings."""
+    m = HEAD.match(ln)
+    if not m or re.search(CH, ln): return None
+    title = re.sub(r"\((?:clause|ref).*$", "", m[5], flags=re.I).strip(" :")
+    if m[2] and not re.match(r"[A-Z][a-z]", title): return None                 # '19   2 x 30' is a row, not section 19
+    words = title.split()
+    if not words or len(words) > 14 or words[0].lower() in SENTENCE: title = ""  # a numbered paragraph: ends the previous table
+    return (m[1] or m[2] or ""), (m[3] or m[4] or ""), title
+
+def _classify(title, ctx):
+    """Heading title -> (kind, proposal). ctx carries the proposal set by an enclosing bridge heading."""
+    t = title.lower().replace("-", "").replace("re constructed", "reconstructed")
+    prop = "reconstruction" if "reconstruct" in t else ("new" if re.search(r"\bnew\b|additional|construction", t) else "")
+    if "widening" in t or "retained" in t or "crossroad" in t or "cross road" in t: return None, ""
+    if "syphon" in t: return "BOXC", prop or "reconstruction"
+    if "underpass" in t:
+        if "light" in t: return "LVUP", "new"
+        if "small" in t: return "SVUP", "new"
+        if "cattle" in t or "pedestrian" in t: return "PUP", "new"
+        if "vehic" in t: return "VUP", "new"
+        return None, ""
+    if "overpass" in t: return "VOP", "new"
+    if t.startswith("flyover"): return "FLY", "new"
+    if "uturn" in t or "u turn" in t or "major junction" in t: return "UTURN", ""
+    if "minor intersection" in t or "minor junction" in t: return "JUNC", ""
+    if "below grade separat" in t: return "GSJ", ""
+    if "culvert" in t:
+        if "pipe" in t: return "PIPEC", prop or "new"
+        if "box" in t or prop: return "BOXC", prop or "new"
+        return None, ""
+    if "bridge" in t and "rail" not in t and "rob" not in t:
+        p2 = prop or ctx
+        if "major bridge" in t: return "MJB", p2
+        if "minor bridge" in t: return "MNB", p2
+        return "BRIDGE?", p2                                                 # kind follows on a caption line
+    return None, ""
 
 def schedule_b(pages):
-    out, cur, prop, sec = [], None, "", ""
-    pages = list(pages); nxt = {(p, l): ln for p, l, ln in pages}; buf = []
+    out, cur, prop, where, num, ctx = [], None, "", "", "", ""
+    pages = list(pages); nxt = {(p, l): ln for p, l, ln in pages}; buf = []; prev = ""
     for p, l, ln in pages:
         buf.append(ln); buf = buf[-3:]
-        for pat, kind, pr, sc in SB_SECTIONS:
-            if re.search(pat, ln):
-                cur, prop, sec = kind, pr, sc; break
-        else:
+        h = _heading(ln)
+        if h and re.search(r"(clauses?|para(graph)?|section|annex(ure)?|table|schedule)\s*$", prev, re.I): h = None   # 'as given in clause / 7.2.8. Apart from...' is a wrapped sentence
+        if ln.strip(): prev = ln
+        if h:
+            n, sub, title = h
+            if n and "." in n or (n and not sub): num = n
+            kind, pr = _classify(title, ctx) if title else (None, "")
+            if n and not sub and "bridge" not in title.lower(): ctx = ""
+            if kind == "BRIDGE?": ctx = pr; cur = None
+            else:
+                cur, prop = kind, pr
+                if kind in ("MNB", "MJB") and pr: ctx = pr
+            where = "clause " + " ".join(x for x in (num, sub if sub != n else "") if x)
+            if title: continue
+            continue
+        cap = CAPTION.get(ln.strip().lower())
+        if cap and (ctx or cur in ("MNB", "MJB", "BOXC")):
+            cur, prop = cap, (ctx or prop or ("reconstruction" if cap == "BOXC" else "")); continue
+        if cur is None or cur == "VOP": 
             if cur is None: continue
-            m = ROW.match(ln)
-            if not m:
-                m2 = re.match(r"^\s*(\d{1,3})\s+(\d+\s*[xX]\s*[\d.]+.*)$", ln)
-                if not (m2 and cur in ("MNB", "MJB")): continue
-                near = [x for x in buf[:-1]] + [nxt.get((p, l + 1), ""), nxt.get((p, l + 2), "")]
-                c = next((re.fullmatch(r"\s*" + CH + r"\s*", x) for x in near if re.fullmatch(r"\s*" + CH + r"\s*", x)), None)
-                if not c: continue
-                m = (None, m2[1], c.group(1), c.group(2), m2[2])
-            rest = m[4]; sp = parse_spans(rest)
-            a = {"sr": int(m[1]), "spans": sp, "skew": _skew(rest), "has_skew_col": cur in ("MNB", "MJB", "VUP", "LVUP", "PUP", "SVUP"), "proposal": prop}
-            if sp and (cur == "MJB" or sec == "7.3.1"):
-                end = re.search(r"\d+\s*[xX]\s*[\d.]+", rest).end()
-                t = re.search(r"\s(\d+(?:\.\d+)?)", rest[end:])
-                if t: a["total_len"] = float(t.group(1))
-            if cur in ("VUP", "LVUP", "PUP", "SVUP") and sp:
-                end = SPANCHAIN.search(rest).end()
-                vc = re.match(r"\s+(\d+(?:\.\d+)?)(?=\s|$)", rest[end:])
-                if vc: a["cmp"] = {"vertical clearance (m)": float(vc.group(1))}
-            if cur in ("UTURN", "JUNC"): a.update(spans=None, skew=None, has_skew_col=False, cmp=_junction(rest))
-            if cur == "GSJ": a.update(spans=None, skew=None, has_skew_col=False, proposal="")
-            out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(SB, p, l, ln.strip(), "clause " + sec), attrs=a))
+        m = ROW.match(ln)
+        if not m:
+            m2 = re.match(r"^\s*(\d{1,3})\s+(\d+\s*[xX]\s*[\d.]+.*)$", ln)
+            if not (m2 and cur in ("MNB", "MJB")): continue
+            near = [x for x in buf[:-1]] + [nxt.get((p, l + 1), ""), nxt.get((p, l + 2), "")]
+            c = next((re.fullmatch(r"\s*" + CH + r"\s*", x) for x in near if re.fullmatch(r"\s*" + CH + r"\s*", x)), None)
+            if not c: continue
+            m = (None, m2[1], c.group(1), c.group(2), m2[2])
+        rest = m[4]; sp = parse_spans(rest)
+        a = {"sr": int(m[1]), "spans": sp, "skew": _skew(rest), "has_skew_col": cur in ("MNB", "MJB", "VUP", "LVUP", "PUP", "SVUP"), "proposal": prop}
+        if sp and cur in ("MNB", "MJB"):
+            end = re.search(r"\d+\s*[xX]\s*[\d.]+", rest).end()
+            t = re.search(r"\s(\d+(?:\.\d+)?)", rest[end:]); tot = span_total(sp)
+            if t and tot and abs(float(t.group(1)) - tot) / tot < 0.15: a["total_len"] = float(t.group(1))      # a total-length column, if the table has one
+        if cur in ("VUP", "LVUP", "PUP", "SVUP") and sp:
+            end = SPANCHAIN.search(rest).end()
+            vc = re.match(r"\s+(\d+(?:\.\d+)?)(?=\s|$)", rest[end:])
+            if vc: a["cmp"] = {"vertical clearance (m)": float(vc.group(1))}
+        if cur in ("UTURN", "JUNC"): a.update(spans=None, skew=None, has_skew_col=False, cmp=_junction(rest))
+        if cur == "GSJ": a.update(spans=None, skew=None, has_skew_col=False, proposal="")
+        out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(SB, p, l, ln.strip(), where), attrs=a))
     return out
 
 MR_CAP = re.compile(r"Table\s+[\d.-]+\s+Proposed\s+(Flyover|VUP|LVUP|PUP|FOB)", re.I)
@@ -185,62 +226,70 @@ def cost_xlsx(path):
     num = lambda v: float(v) if isinstance(v, (int, float)) else (float(v) if isinstance(v, str) and re.fullmatch(r"[\d.]+", v.strip()) else None)
     prop = lambda v: "new" if "new" in str(v or "").lower() else ("reconstruction" if "reconstruct" in str(v or "").lower() else "")
     txt = lambda r, n=12: " | ".join(str(round(x, 2) if isinstance(x, float) else x) for x in r[:n] if x is not None)
-    ws = _sheet(wb, "grade", "sep")
-    if ws is not None:
-        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
-            if len(r) < 7 or num(r[1]) is None or not isinstance(r[2], str): continue
-            kind = KM.get(r[2].strip().lower()); c = num(r[1])
+    # Structure sheets are recognised by their header row (a 'chainage' and a 'structure' column), whatever the sheet is called.
+    SUFFIX = {"MJB": " (major)", "BOXC": " (box)", "PIPEC": " (pipe)"}
+    for ws in wb.worksheets:
+        if ws.sheet_state != "visible": continue
+        rows = ws.iter_rows(values_only=True); hdr = None; hi = 0
+        for ri, r in enumerate(rows, 1):
+            low = [str(c or "").strip().lower() for c in r]
+            if any("chainage" in c for c in low) and any(c in ("structure", "type of structure") or c.startswith("structure") for c in low): hdr, hi = low, ri; break
+            if ri >= 12: break
+        if not hdr: continue
+        def col(*keys, avoid=()):
+            return next((i for i, h in enumerate(hdr) if any(h.startswith(k) or k == h for k in keys) and not any(x in h for x in avoid)), None)
+        c_ch = col("design chainage"); c_ch = col("chainage") if c_ch is None else c_ch
+        c_kind = col("structure", "type of structure"); c_span = col("proposed structure"); c_size = col("size")
+        c_skew = col("skew"); c_prop = col("type of improvement"); c_prop = col("proposal") if c_prop is None else c_prop
+        c_amt = col("amount"); c_area = col("slab area"); c_w = col("deck width")
+        if c_ch is None or c_kind is None: continue
+        g = lambda r, i: r[i] if i is not None and i < len(r) else None
+        for ri, r in enumerate(rows, hi + 1):
+            if not isinstance(g(r, c_kind), str) or num(g(r, c_ch)) is None: continue
+            kind = KM.get(r[c_kind].strip().lower()); c = num(r[c_ch])
             if not kind or c < 1000: continue
-            out.append(Fact(kind, int(c), Src(CE, 0, ri, txt(r), ws.title), attrs={"sr": r[0], "has_skew_col": False, "spans": parse_spans(r[3]),
-                            "proposal": prop(r[4]), "amount": num(r[5]), "area": num(r[6]), "skew": None}))
-    ws = _sheet(wb, exact="bridge")
+            if c_span is not None:
+                n, sp = num(g(r, c_span)), num(g(r, c_span + 2)); spans = [(int(n), sp)] if n and sp else None
+            else: spans = parse_spans(g(r, c_size)) if c_size is not None else None
+            sk = num(g(r, c_skew))
+            shown = [g(r, 0), r[c_kind], int(c)] + [g(r, i) for i in ((c_span, c_span + 1, c_span + 2) if c_span is not None else (c_size,))] + [g(r, c_skew), g(r, c_prop), g(r, c_w), g(r, c_area), g(r, c_amt)]
+            out.append(Fact(kind, int(c), Src(CE, 0, ri, txt([x for x in shown if x is not None and x != ""], 14), ws.title + SUFFIX.get(kind, "")),
+                            attrs={"sr": g(r, 0), "has_skew_col": c_skew is not None and kind in ("MNB", "MJB"), "spans": spans, "proposal": prop(g(r, c_prop)),
+                                   "width": num(g(r, c_w)), "area": num(g(r, c_area)), "amount": num(g(r, c_amt)), "skew": int(sk) if sk else None}))
+    # Cost summary: the first visible sheet with at least three 'Sub Estimate No. N : name' lines, wherever its columns are.
+    SUB = re.compile(r"Sub[\s-]*Estimate\s+No\.?\s*(\w+)\s*:\s*(.+)", re.I)
+    def summary_rows(sheet):
+        found = []
+        for ri, r in enumerate(sheet.iter_rows(values_only=True), 1):
+            for ci, c in enumerate(r[:8]):
+                m = SUB.match(c.strip()) if isinstance(c, str) else None
+                tot = isinstance(c, str) and c.strip().lower().startswith("total civil cost")
+                if m or tot:
+                    ai = next((j for j in range(ci + 1, min(len(r), ci + 6)) if r[j] is not None and r[j] != ""), ci + 1)   # a formula never computed reads as empty
+                    found.append((ri, ai, "TOTAL" if tot else m.group(1), "Total Civil Cost" if tot else m.group(2).strip(), r[ai] if ai < len(r) else None))
+                    break
+        return found
+    ws = next((w for w in wb.worksheets if w.sheet_state == "visible" and sum(1 for x in summary_rows(w) if x[2] != "TOTAL") >= 3), None)
     if ws is not None:
-        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
-            if len(r) < 11 or num(r[1]) is None or not isinstance(r[2], str): continue
-            kind = KM.get(r[2].strip().lower()); c = num(r[1])
-            if not kind or c < 1000: continue
-            n, sp = num(r[4]), num(r[6])
-            out.append(Fact(kind, int(c), Src(CE, 0, ri, txt(r), ws.title if kind == "MNB" else ws.title + " (major)"), attrs={"sr": r[0], "has_skew_col": True,
-                            "spans": [(int(n), sp)] if n and sp else None, "proposal": prop(r[7]), "width": num(r[8]), "area": num(r[9]), "amount": num(r[10]),
-                            "skew": int(num(r[3])) if num(r[3]) else None}))
-    ws = _sheet(wb, exact="culvert")
-    if ws is not None:
-        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
-            if len(r) < 22 or not isinstance(r[2], str) or num(r[8]) is None: continue
-            kind = KM.get(r[2].strip().lower())
-            if not kind: continue
-            n, sp = num(r[11]), num(r[13])
-            out.append(Fact(kind, int(num(r[8])), Src(CE, 0, ri, txt([r[0], r[2], r[8], r[11], r[12], r[13], r[20], r[21]]), ws.title + (" (pipe)" if kind == "PIPEC" else " (box)")),
-                            attrs={"sr": r[0], "has_skew_col": False, "spans": [(int(n), sp)] if n and sp else None, "proposal": prop(r[20]), "amount": num(r[21]), "skew": None}))
-    ws = next((w for w in wb.worksheets if w.title.strip().lower().startswith("recap") and w.sheet_state == "visible"), None)
-    if ws is not None:
-        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
-            d = str(r[1] or "") if len(r) > 2 else ""
-            m = re.match(r"Sub Estimate No\.\s*(\w+)\s*:\s*(.+)", d)
-            amt = num(r[2]) if len(r) > 2 else None
-            if m and amt is not None:
-                out.append(Fact("COST", None, Src(CE, 0, ri, f"{d.strip()} | {amt:.2f}", ws.title), attrs={"item": m.group(1), "name": m.group(2).strip(), "amount": amt}))
-            else:
-                cells = list(r[:6])
-                for ci, c in enumerate(cells):
-                    if isinstance(c, str) and c.strip() == "Total Civil Cost:":
-                        a2 = next((num(x) for x in cells[ci + 1:] if num(x) is not None), None)
-                        if a2: out.append(Fact("COST", None, Src(CE, 0, ri, f"Total Civil Cost: | {a2:.2f}", ws.title), attrs={"item": "TOTAL", "name": "Total Civil Cost", "amount": a2}))
-        # amounts typed in as numbers where the other lines are formulas
-        try:
+        rows = summary_rows(ws)
+        for ri, ai, item, name, v in rows:
+            if num(v) is not None:
+                out.append(Fact("COST", None, Src(CE, 0, ri, f"{name} | {num(v):.2f}", ws.title), attrs={"item": item, "name": name, "amount": num(v)}))
+        try:      # amounts typed in as numbers where the other lines are formulas
             wf = openpyxl.load_workbook(path, read_only=True, data_only=False)[ws.title]
-            rows = list(wf.iter_rows(values_only=True)); lab = {f.src.line: f for f in out if f.kind == "COST"}
-            formulas = sum(1 for ri, r in enumerate(rows, 1) if ri in lab and len(r) > 2 and isinstance(r[2], str) and r[2].startswith("="))
-            for ri, r in enumerate(rows, 1):
-                if ri in lab and len(r) > 2 and isinstance(r[2], (int, float)) and formulas >= 3:
-                    out.append(Fact("HARDCODED", None, Src(CE, 0, ri, f"{lab[ri].attrs['name']} | {r[2]} (typed value, not a formula)", ws.title), attrs={"item": lab[ri].attrs["item"], "name": lab[ri].attrs["name"], "amount": float(r[2]), "formulas": formulas}))
+            raw = {ri: r for ri, r in enumerate(wf.iter_rows(values_only=True), 1)}
+            cells = [(ri, item, name, raw[ri][ai] if ri in raw and ai < len(raw[ri]) else None) for ri, ai, item, name, v in rows if item != "TOTAL"]
+            formulas = sum(1 for _, _, _, c in cells if isinstance(c, str) and c.startswith("="))
+            for ri, item, name, c in cells:
+                if isinstance(c, (int, float)) and formulas >= 3:
+                    out.append(Fact("HARDCODED", None, Src(CE, 0, ri, f"{name} | {c} (typed value, not a formula)", ws.title), attrs={"item": item, "name": name, "amount": float(c), "formulas": formulas}))
         except Exception:
             pass
     ws = _sheet(wb, "lane", "config")
     if ws is not None:
         for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
-            if len(r) > 4 and isinstance(r[1], str) and r[1].strip().upper().startswith("TCS") and num(r[2]) is not None:
-                out.append(Fact("LANE", None, Src(CE, 0, ri, txt(r, 5), ws.title), attrs={"tcs": re.sub(r"\s", "", r[1]).upper(), "total": num(r[2]), "structure": num(r[3]) or 0.0}))
+            if len(r) > 2 and isinstance(r[1], str) and r[1].strip().upper().startswith("TCS") and num(r[2]) is not None:
+                out.append(Fact("LANE", None, Src(CE, 0, ri, txt(r, 5), ws.title), attrs={"tcs": re.sub(r"\s", "", r[1]).upper(), "total": num(r[2]), "structure": (num(r[3]) if len(r) > 3 else None) or 0.0}))
     hidden = [w.title for w in wb.worksheets if w.sheet_state != "visible"]
     out.append(Fact("WBMETA", None, Src(CE, 0, 0, "", "workbook"), attrs={"sheets": len(wb.sheetnames), "hidden": hidden}))
     ws = _sheet(wb, "tcs", "schedule")

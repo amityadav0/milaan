@@ -33,15 +33,23 @@ SB_TEXT = """
      2.9.6 Something else
         9     299+999            22.50              Yes            1 x 12          4.0           -
      7.2.2 New/ Reconstruction of existing RCC pipe culverts:
+             Existing pipe culverts shall be converted into box culverts as per details given in clause
+             7.2.8. Apart from this, additional pipe culverts shall be provided at following locations:
+                                      (m)
         1  217+020 Pipe Culvert   -    1x1.2                  Balancing Additional
      7.2.3 Widening of existing RCC pipe culverts
-     7.2.5 New culverts (given in table below)
+     7.2.5 New culverts (given in table below) shall be constructed for width equal to the proposed
+         A. Details of New Construction of Box Culverts at Main Carriageway
         1    217+960            -        1    x    3.0              3.0          Balancing
      7.2.6 Widening of existing box culverts
      7.2.8 Reconstruction of Existing Culverts:
        1    216+910          -       1     x      2.0          2.0
      7.2.9 Utility Ducts
-     7.3.1 Reconstruction
+     7.3.1 Existing bridges to be re-constructed/widened:
+       (i)     Existing bridges proposed for reconstruction as new structures: (Clause No. 7.3 iv(a).
+               IRC: SP:84-2019)
+           Minor Bridge
+                           Proposed Span                 (m)
        1      219+192       2   x    7.0       14.0         33.0        -        -
        6      229+848       1   x 14.0         14.0         22.4      21.0      15o
                            Existing Ch
@@ -50,12 +58,15 @@ SB_TEXT = """
      (ii)      Existing narrow bridges
      (iii)      Existing canal syphon proposed for reconstruction:
        1      219+575       1x2           Canal           40            -          40o      Shelter Lane
+     7.3.2 Additional New Bridges
              A. Major Bridges (Main Carriageway)
         3         235+540           2 x 35.00             70.00         Stream     2 x 12.775      -       55°
              B. Minor Bridges (Main Carriageway)
         5     235+100        3       x         10              Stream          2 x 11.0       -         -
-     7.4 Next
+     7.3.3 The railings of existing bridges shall be replaced by crash barriers at the following
         7     299+100        3       x         10
+     2.10 Typical Cross Section (TCS) of the Project Highway
+        1    216+670 217+200            530          TCS-1
 """
 
 def test_schedule_b_sections():
@@ -134,3 +145,62 @@ def test_junction_tables_in_schedule_b():
 """))
     assert [(x.kind, x.ch) for x in f] == [("UTURN", 218000), ("JUNC", 220280), ("GSJ", 231300)]
     assert f[1].attrs["cmp"] == {"junction type": "T", "crossroad width (m)": 7.0, "length to develop (m)": 50.0}
+
+
+def test_schedule_b_with_different_numbering_and_headings():
+    """Another consultant's layout: other clause numbers, lettered sub-headings. Sections are found by their wording."""
+    f = S.schedule_b(P("""
+     4.2 Grade separated structures
+       (a) Vehicular Underpasses
+        1     330+250            22.50              Yes            1 x 20          5.5           -
+       (b) Light Vehicular Underpass (LVUP)
+        1     326+080            22.50              Yes            1 x 12          4.0           -
+       (c) Pedestrian / Cattle Underpass
+        1     321+080            11.00              -            1x7              3            -
+     4.3 Flyovers
+        1     321+325            9 x 30
+     5 Cross drainage works
+     5.1 Construction of new box culverts
+        1    317+960            -        1    x    3.0              3.0          Balancing
+     5.2 Reconstruction of existing pipe culverts
+        1  317+020 Pipe Culvert   -    1x1.2
+     6 Bridges
+     6.1 New Bridges
+       (a) Major Bridges
+        1         333+100           3 x 30.00             90.00         Viaduct
+       (b) Minor Bridges
+        1     335+100        3       x         10              Stream
+     6.2 Bridges to be reconstructed
+           Minor Bridge
+        1      319+192       2   x    7.0       14.0
+     7 Traffic control devices
+        1      399+999       2   x    7.0       14.0
+"""))
+    got = sorted((x.kind, x.ch, x.attrs.get("proposal", "")) for x in f)
+    assert got == [("BOXC", 317960, "new"), ("FLY", 321325, "new"), ("LVUP", 326080, "new"), ("MJB", 333100, "new"), ("MNB", 319192, "reconstruction"),
+                   ("MNB", 335100, "new"), ("PIPEC", 317020, "reconstruction"), ("PUP", 321080, "new"), ("VUP", 330250, "new")]
+
+def test_cost_workbook_is_read_by_headers_not_by_sheet_names_or_column_positions(tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active; ws.title = "GS works"                                    # columns in an unusual order
+    ws.append(["Estimate for grade separators"]); ws.append(["S.No", "Structure", "Amount", "Chainage", "Size", "Proposal"])
+    ws.append([1, "VUP", 23000000, 330250, "1x20", "New construction"]); ws.append([2, "Flyover", 188100000, 349000, "4x35 + 8x30", "New construction"])
+    ws = wb.create_sheet("Br"); ws.append(["Sl. No.", "Chainage", "Structure", "Skew", "Proposed structure (No. x Span)", None, None, "Proposal", "Deck width", "Slab Area", "Amount"])
+    ws.append([1, 319192, "Minor Bridge", 0, 2, "x", 6.5, "Reconstruction", 23.38, 303.94, 9943577.86]); ws.append([1, 335540, "Major Bridge", 55, 2, "x", 20, "New Construction", 25.55, 1781.8, 86385633])
+    ws = wb.create_sheet("CD"); ws.append(["Sr. No.", "Existing Chainage", "Type of structure", "Proposal", "Design Chainage", "Proposed structure (No. x Span)", None, None, "Type of Improvement", "Amount (Rs.)"])
+    ws.append([1, None, "Box Culvert", None, 317960, 1, "x", 3, "New Construction", 2500000]); ws.append([1, None, "Pipe Culvert", None, 317020, 1, "x", 1.2, "Reconstruction", 580000])
+    ws = wb.create_sheet("Abstract"); ws.append(["Sr", "Description", "Amount"])
+    for i, (n, v) in enumerate([("Road work", "=100+1"), ("Drain", "=50+1"), ("Structures", "=30+1"), ("Tolling (lump sum)", 150000000)], 1): ws.append([i, f"Sub Estimate No. {i} : {n}", v])
+    ws.append([None, "Total Civil Cost:", "=SUM(C2:C5)"])
+    ws = wb.create_sheet("Lanes"); ws.title = "Lane Configuration"; ws.append(["Sr No.", "TCS", "Total length", "Structure length"]); ws.append([1, "TCS-1", 19325, 293.5])
+    ws = wb.create_sheet("old"); ws.sheet_state = "hidden"
+    path = tmp_path / "Estimate.xlsx"; wb.save(path)
+    f = S.cost_xlsx(str(path)); by = {}
+    for x in f: by.setdefault(x.kind, []).append(x)
+    assert {k: len(v) for k, v in by.items() if k in ("VUP", "FLY", "MNB", "MJB", "BOXC", "PIPEC")} == {"VUP": 1, "FLY": 1, "MNB": 1, "MJB": 1, "BOXC": 1, "PIPEC": 1}
+    assert by["VUP"][0].ch == 330250 and by["VUP"][0].attrs["amount"] == 23000000 and by["FLY"][0].attrs["spans"] == [(4, 35.0), (8, 30.0)]
+    assert by["MJB"][0].attrs["skew"] == 55 and by["MNB"][0].attrs["spans"] == [(2, 6.5)] and by["MNB"][0].attrs["proposal"] == "reconstruction"
+    assert by["BOXC"][0].ch == 317960 and by["PIPEC"][0].attrs["proposal"] == "reconstruction"       # 'Design Chainage' wins over 'Existing Chainage'
+    assert [x.attrs["item"] for x in by["HARDCODED"]] == ["4"] and by["HARDCODED"][0].attrs["amount"] == 150000000
+    assert by["LANE"][0].attrs == {"tcs": "TCS-1", "total": 19325.0, "structure": 293.5} and by["WBMETA"][0].attrs["hidden"] == ["old"]
