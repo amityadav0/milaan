@@ -51,7 +51,7 @@ class Src:
     text: str = ""      # raw row text
     where: str = ""     # table / sheet name
     def ref(self):
-        if self.doc.startswith("Cost"): return f"{self.doc}, sheet '{self.where.replace(' (major)', '')}'" + (f", row {self.line}" if self.line else "")
+        if self.doc.startswith("Cost"): return f"{self.doc}, sheet '{re.sub(r' [(](major|box|pipe)[)]$', '', self.where)}'" + (f", row {self.line}" if self.line else "")
         if self.doc.startswith("PATSC"): return f"{self.doc}, slide {self.page}"
         return f"{self.doc}, page {self.page}" + (f", {self.where}" if self.where else "")
 
