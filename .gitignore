@@ -1,0 +1,7 @@
+out/
+data/
+sample*/
+__pycache__/
+*.pyc
+.DS_Store
+*.zip
