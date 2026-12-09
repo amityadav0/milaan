@@ -39,7 +39,8 @@ def review(folder, out, project=None, bench_n=300, images=True, previous=None, s
     if previous:
         with open(previous, encoding="utf-8") as fh: closed = compare_with_previous(F, json.load(fh)["findings"])
     B = bench.run(L["sources"], L["t_sb"], L["t_ts"], L["limits"], n=bench_n) if bench_n else None
-    meta = {"project": project or project_name(L, folder), "lo": L["design"][0], "hi": L["design"][1], "docs": list(L["sources"]),
+    meta = {"project": project or project_name(L, folder), "lo": L["design"][0], "hi": L["design"][1], "docs": list(L["sources"]) + (["TCS Schedule"] if L["t_ts"] and "TCS Schedule" in L["files"] else []),
+            "items": dict({d: len(v) for d, v in L["sources"].items()}, **({"TCS Schedule": len(L["t_ts"])} if L["t_ts"] else {})),
             "precedence": " over ".join(d for d in PRECEDENCE if d in L["sources"]) or "the first document listed", "limits": LIMITS, "notes": L["notes"]}
     data = report.build(F, ents, comp, B, meta, L["files"], out, images=images, passed=passed, closed=closed)
     sev = collections.Counter(f.severity for f in F)

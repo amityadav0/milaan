@@ -101,7 +101,8 @@ def schedule_b(pages):
         if rg and not TCSROW.match(ln):          # a from-to row that names a cross-section, outside the TCS schedule itself
             a0, b0 = int(rg[2]) * 1000 + int(rg[3]), int(rg[4]) * 1000 + int(rg[5]); code = re.search(r"TCS\s*-?\s*(\w+)", rg[6])
             if code and a0 < b0:
-                out.append(Fact("RANGE", a0, Src(SB, p, l, ln.strip(), where), ch_to=b0, attrs={"sr": int(rg[1]), "tcs": "TCS-" + code.group(1).upper(), "topic": topic[:60]}))
+                out.append(Fact("RANGE", a0, Src(SB, p, l, ln.strip(), where), ch_to=b0, attrs={"sr": int(rg[1]), "tcs": "TCS-" + code.group(1).upper(), "topic": topic[:60],
+                                                                                          "lens": [int(x) for x in re.findall(r"\d+", (re.match(r"\s*((?:-|\d{2,5})\s+(?:-|\d{2,5}))\s", rg[6]) or [0, ""])[1])]}))
             continue
         cap = CAPTION.get(ln.strip().lower())
         if cap and (ctx or cur in ("MNB", "MJB", "BOXC")):

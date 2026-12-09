@@ -233,3 +233,12 @@ def test_stretch_tables_against_the_tcs_schedule():
     fs = E.range_checks({SB: [R(300000, 300620, "TCS-11B"), R(300280, 301880, "TCS-13B"), R(300620, 301800, "TCS-13"), R(302000, 302600, "TCS-1")]}, tcs, passed)
     assert len(fs) == 3 and "1 of 4" in passed[0]
     assert "assigns TCS-1, TCS-11B" in fs[0].title and "no type of that name (it has TCS-13B" in fs[1].title and "150 m of it lies outside" in fs[2].title
+
+def test_stretch_row_whose_length_does_not_match_its_chainages():
+    tcs = [T(1, 300380, 300760, "TCS-9B"), T(2, 300760, 300960, "TCS-3")]
+    r = Fact("RANGE", 300570, Src(SB, 1, 1, "row", "clause 2.8"), ch_to=300800, attrs={"sr": 1, "tcs": "TCS-9B", "topic": "", "lens": [380]})
+    fs = E.range_checks({SB: [r]}, tcs, [])
+    assert [f.check for f in fs] == ["RANGE-LEN", "RANGE-TCS"] and "states 380 m but its chainages are 230 m apart" in fs[0].title
+    r2 = Fact("RANGE", 300250, Src(SB, 1, 2, "row", "clause 2.8"), ch_to=300760, attrs={"sr": 2, "tcs": "TCS-9B", "topic": "", "lens": [380]})
+    fs = E.range_checks({SB: [r2]}, tcs, [])
+    assert [f.check for f in fs] == ["RANGE-LEN"] and "looks mistyped" in fs[0].detail and fs[0].severity == "Major"

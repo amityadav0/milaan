@@ -285,6 +285,14 @@ def range_checks(sources, t_sb, passed):
     for f in rows:
         segs = [t for t in t_sb if t.ch < f.ch_to and t.ch_to > f.ch]
         same = sum(min(t.ch_to, f.ch_to) - max(t.ch, f.ch) for t in segs if t.attrs["tcs"] == f.attrs["tcs"]); span = f.ch_to - f.ch
+        lens = f.attrs.get("lens") or []
+        if lens and span not in lens:
+            fit = [t for t in t_sb if t.attrs["tcs"] == f.attrs["tcs"] and t.ch_to - t.ch in lens and (t.ch == f.ch or t.ch_to == f.ch_to)]
+            hint = f" The TCS schedule has {ch_s(fit[0].ch)}–{ch_s(fit[0].ch_to)} as {f.attrs['tcs']}, which is {fit[0].ch_to - fit[0].ch} m: one chainage in this row looks mistyped." if fit else ""
+            out.append(Finding("RANGE-LEN", "Major" if fit else "Minor", f"{ch_s(f.ch)}–{ch_s(f.ch_to)} in {f.src.where}: the row states {' / '.join(map(str, lens))} m but its chainages are {span} m apart",
+                f"{f.src.where}, row {f.attrs['sr']}: To minus From is {span} m; the length stated is {' / '.join(map(str, lens))} m." + hint, [f.src] + [t.src for t in fit[:1]],
+                {"From–To": f"{span} m", "Stated length": " / ".join(map(str, lens)) + " m"}, "Correct the chainage or the length in this row.", "Arithmetic within one row of Schedule B.", None, "", f"RANGELEN@{f.ch}@{f.src.where}", f.ch))
+            if fit and same == fit[0].ch_to - fit[0].ch: continue            # one typo explains both; do not report it twice
         if same == span: ok += 1; continue
         other = sorted({t.attrs["tcs"] for t in segs if t.attrs["tcs"] != f.attrs["tcs"]})
         covered = sum(min(t.ch_to, f.ch_to) - max(t.ch, f.ch) for t in segs)

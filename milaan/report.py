@@ -9,7 +9,7 @@ from .engine import NAMES, STRUCT
 CHECKS = {"XDOC-SPAN": "Span / length mismatch", "XDOC-ARRANGEMENT": "Span arrangement", "XDOC-MISSING": "Structure missing", "XDOC-CHAINAGE": "Chainage drift",
           "XDOC-SKEW": "Skew angle", "XDOC-CLASS": "Classification", "COUNT": "Count contradiction", "COST-CHAIN": "Cost transcription", "TCS-ARITH": "TCS arithmetic",
           "TCS-CONT": "TCS continuity", "TCS-XDOC": "TCS schedule mismatch", "PLACE": "Placement logic", "LEFTOVER": "Leftover content", "HIDDEN": "Hidden sheets",
-          "HARDCODED": "Typed-in amount", "XDOC-ATTR": "Detail differs", "INTERNAL": "Within one document", "DUPLICATE": "Listed twice", "UNREAD": "Table numbering", "RANGE-TCS": "Stretch against TCS schedule", "EXIST-COUNT": "Existing inventory", "EXIST-ACCOUNT": "Existing structures unaccounted", "COUNT-SPLIT": "New / reconstruction split", "TCS-QTY": "Cross-section quantity", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
+          "HARDCODED": "Typed-in amount", "XDOC-ATTR": "Detail differs", "INTERNAL": "Within one document", "DUPLICATE": "Listed twice", "UNREAD": "Table numbering", "RANGE-TCS": "Stretch against TCS schedule", "RANGE-LEN": "Stretch length", "EXIST-COUNT": "Existing inventory", "EXIST-ACCOUNT": "Existing structures unaccounted", "COUNT-SPLIT": "New / reconstruction split", "TCS-QTY": "Cross-section quantity", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
 SEV_FILL = {"Critical": "F8D7D3", "Major": "FBE3C8", "Minor": "D6E4FB", "Advisory": "E6E8EB"}
 
 def _exposure(F):
@@ -42,7 +42,7 @@ def build(F, ents, comp, bench, meta, paths, out_dir, images=True, passed=None, 
             row["docs"][d] = {"ch": f.ch, "span": span_str(a["spans"]) if a.get("spans") else "", "skew": a.get("skew") or "", "prop": a.get("proposal") or ""}
         row["absent"] = [d for d in e["covering"] if d not in e["m"]]
         register.append(row)
-    per_doc = {d: {"structures": sum(1 for r in register if d in r["docs"]), "observations": 0, "file": os.path.basename(paths.get(d, ""))} for d in docs}
+    per_doc = {d: {"structures": sum(1 for r in register if d in r["docs"]), "items": meta.get("items", {}).get(d, 0), "observations": 0, "file": os.path.basename(paths.get(d, ""))} for d in docs}
     findings = []
     for f in F:
         evs = [ev(s) for s in f.evidence[:6]]
@@ -69,8 +69,8 @@ def _xlsx(data, path):
     ws.append([f"Generated {meta['generated']}. Machine-generated observations, marked for review by the concerned officer."]); ws.append([])
     for label, val in [("Observations", len(F))] + [(s, sum(1 for f in F if f["sev"] == s)) for s in SEV_FILL] + [("Structures matched", len(data["entities"])), ("Indicative priced exposure (Rs)", round(meta["exposure"]))]:
         ws.append([label, val])
-    ws.append([]); ws.append(["Document", "File", "Structures read", "Observations citing it"]); hdr(ws, ws.max_row)
-    for d, v in meta["per_doc"].items(): ws.append([d, v["file"], v["structures"], v["observations"]])
+    ws.append([]); ws.append(["Document", "File", "Rows read", "Structures matched", "Observations citing it"]); hdr(ws, ws.max_row)
+    for d, v in meta["per_doc"].items(): ws.append([d, v["file"], v.get("items", ""), v["structures"], v["observations"]])
     for n in meta.get("notes", []): ws.append([n])
     if data["passed"]:
         ws.append([]); ws.append(["What was checked and agrees"]); ws.cell(ws.max_row, 1).font = Font(bold=True)
