@@ -146,3 +146,62 @@ def test_findings_are_ordered_and_numbered():
     s = {SB: [F("MNB", 238830, SB, [(2, 5.0)]), F("LVUP", 240310, SB)], CE: [F("MNB", 238830, CE, [(2, 6.0)], amount=1.2e7), F("LVUP", 240305, CE)]}
     _, fs, _ = E.run_checks(s, [], [], (0, 0))
     assert [f.severity for f in fs] == ["Critical", "Minor"] and [f.values["_id"] for f in fs] == ["F001", "F002"]
+
+def J(kind, ch, doc, where="t", **cmp):
+    return Fact(kind, ch, Src(doc, 1, 1, f"{kind} {ch}", where), attrs={"spans": None, "sr": 1, "cmp": cmp})
+
+def test_junction_attributes_are_compared():
+    s = {SB: [J("JUNC", 220280, SB, **{"junction type": "T", "crossroad width (m)": 7.0})], MR: [J("JUNC", 220280, MR, **{"junction type": "Y", "crossroad width (m)": 7.0})]}
+    _, fs = checks(s)
+    assert [(f.check, f.severity) for f in fs] == [("XDOC-ATTR", "Major")] and fs[0].values == {SB: "T", MR: "Y"}
+
+def test_junction_scheduled_twice_in_one_document_is_reported_once():
+    s = {SB: [J("JUNC", 231300, SB, "clause 3.1.2"), J("GSJ", 231300, SB, "clause 3.2"), J("JUNC", 240000, SB, "clause 3.1.2")],
+         MR: [J("GSJ", 231300, MR, "Table 6-16"), J("JUNC", 240000, MR, "Table 6-15")]}
+    ents = E.build_entities(s); fs = E.entity_checks(ents, s)
+    assert [f.check for f in fs] == ["DUPLICATE"] and "231+300" in fs[0].title       # and no 'missing from Main Report'
+
+def test_nothing_is_called_missing_from_a_table_that_was_not_fully_read():
+    s = {SB: [J("GSJ", 224400, SB), J("GSJ", 226070, SB)], MR: [J("GSJ", 226070, MR)]}
+    ents = E.build_entities(s)
+    assert [f.check for f in E.entity_checks(ents, s)] == ["XDOC-MISSING"]
+    assert E.entity_checks(ents, s, {(MR, "GSJ"): False}) == []
+
+def test_junctions_forty_metres_apart_are_one_junction_with_a_chainage_difference():
+    ents, fs = checks({SB: [J("GSJ", 224400, SB)], MR: [J("GSJ", 224440, MR)]})
+    assert len(ents) == 1 and [(f.check, f.severity) for f in fs] == [("XDOC-CHAINAGE", "Major")]
+
+def L(tcs, total):
+    return Fact("LANE", None, Src(CE, 0, 9, f"{tcs} {total}", "Lane Configuration"), attrs={"tcs": tcs, "total": float(total), "structure": 0.0})
+
+def test_cross_section_quantity_against_estimate():
+    tcs = [T(1, 300000, 300500, "TCS-1"), T(2, 300500, 301200, "TCS-8A"), T(3, 301200, 301500, "TCS-1")]
+    passed = []
+    assert E.tcs_quantity({CE: [L("TCS-1", 800), L("TCS-8A", 700)]}, tcs, passed) == [] and "2 of 2" in passed[0]
+    fs = E.tcs_quantity({CE: [L("TCS-1", 650), L("TCS-8A", 700), L("TCS-9", 40)]}, tcs, [])
+    assert sorted((f.key, f.severity) for f in fs) == [("TCSQ@TCS-1", "Critical"), ("TCSQ@TCS-9", "Major")]
+    assert E.tcs_quantity({}, tcs, []) == []
+
+def test_passed_statements_describe_what_agrees():
+    s = {SB: [F("VUP", 230250, SB, [(1, 20.0)]), F("VUP", 247320, SB, [(1, 20.0)])], CE: [F("VUP", 230250, CE, [(1, 20.0)]), F("VUP", 247325, CE, [(1, 20.0)])]}
+    E.run_checks(s, [T(1, 230000, 248000, "TCS-8A")], [], (0, 0))
+    assert any(p.startswith("Vehicular Underpass: 1 of 2 agree") for p in E.PASSED) and any("no gap or overlap" in p for p in E.PASSED)
+
+def test_comparison_with_an_earlier_review():
+    s1 = {SB: [F("MNB", 238830, SB, [(2, 5.0)]), F("LVUP", 240310, SB)], CE: [F("MNB", 238830, CE, [(2, 6.0)], amount=1.2e7), F("LVUP", 240305, CE)]}
+    _, f1, _ = E.run_checks(s1, [], [], (0, 0))
+    earlier = [{"id": f.values["_id"], "sev": f.severity, "check": f.check, "key": f.key, "title": f.title} for f in f1]
+    s2 = {SB: [F("MNB", 238830, SB, [(2, 6.0)]), F("LVUP", 240310, SB), F("VUP", 250000, SB)], CE: [F("MNB", 238830, CE, [(2, 6.0)], amount=1.2e7), F("LVUP", 240305, CE), F("VUP", 250020, CE)]}
+    _, f2, _ = E.run_checks(s2, [], [], (0, 0))
+    closed = E.compare_with_previous(f2, earlier)
+    assert [c["check"] for c in closed] == ["XDOC-SPAN"]                                   # the span was corrected
+    assert sorted((f.check, f.key, f.values["_status"]) for f in f2) == [("XDOC-CHAINAGE", "LVUP@240305", "still open"), ("XDOC-CHAINAGE", "VUP@250000", "new")]
+
+def test_within_document_checks():
+    s = {SB: [J("GSJ", 226070, SB, "clause 3.2"), J("GSJ", 272900, SB, "clause 3.2"), J("GSJ", 230250, SB, "clause 3.2"),
+              F("LVUP", 226080, SB), F("VUP", 230250, SB)] + [F("PUP", 240000 + i * 1000, SB, cmp={"vertical clearance (m)": 3.0}) for i in range(5)]
+             + [F("PUP", 250000, SB, cmp={"vertical clearance (m)": 2.5})]}
+    fs = E.internal_checks(s)
+    got = sorted((f.severity, f.title.split(":")[1].strip()[:40]) for f in fs)
+    assert len(fs) == 3 and sum("no grade-separated structure" in f.title for f in fs) == 1
+    assert any("2.5 m vertical clearance" in f.title and f.severity == "Major" for f in fs) and any(f.severity == "Minor" and "226+070" in f.title for f in fs)

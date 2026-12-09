@@ -16,6 +16,7 @@ nav{display:flex;gap:18px;margin-top:14px;font-size:13.5px;flex-wrap:wrap}nav a{
 h2{font:600 18px/1.3 Georgia,serif;margin:34px 0 10px;scroll-margin-top:12px}
 .two{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}@media(max-width:900px){.two{grid-template-columns:1fr}}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px}.panel h3{font:600 13px/1.3 inherit;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:0 0 8px}
+ul.agree{margin:0;padding-left:18px;columns:2;column-gap:28px;font-size:13.5px}ul.agree li{margin:4px 0;break-inside:avoid}ul.agree li::marker{color:var(--ok)}@media(max-width:900px){ul.agree{columns:1}}
 ol.first{margin:0;padding-left:20px}ol.first li{margin:7px 0}ol.first a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}ol.first a:hover{border-color:var(--acc)}
 .tag{display:inline-block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-right:6px}
 .Critical.tag,.Critical .sev{color:var(--crit)}.Major.tag,.Major .sev{color:var(--maj)}.Minor.tag,.Minor .sev{color:var(--min)}.Advisory.tag,.Advisory .sev{color:var(--adv)}
@@ -59,6 +60,8 @@ table.m td.diff{background:var(--hl)}table.m td.abs{color:var(--crit);font-style
 <div class="kpis" id="kpis"></div>
 <div class="two"><div class="panel"><h3>Where to look first</h3><ol class="first" id="first"></ol></div>
 <div class="panel"><h3>Documents read</h3><table class="m" id="docs"></table></div></div>
+<div class="panel" id="agreeP" style="margin-top:18px"><h3>What was checked and agrees</h3><ul class="agree" id="agree"></ul></div>
+<div class="panel" id="sinceP" style="margin-top:18px;display:none"><h3>Since the last review</h3><p id="sinceL" style="margin:0 0 6px"></p><details class="sec"><summary>Observations closed in this revision</summary><table class="m" id="closedT"></table></details></div>
 <h2 id="chainage">Structures along the chainage, by document</h2>
 <div class="strip"><div id="strip"></div><div class="legend" id="legend"></div><div class="sub" style="margin-top:4px">Each row is one document; each mark is a structure at the design chainage that document states. Select a coloured mark to see its observations.</div></div>
 <h2 id="obs">Observations</h2>
@@ -93,11 +96,14 @@ const save=()=>{try{localStorage.setItem(RK,JSON.stringify(rev))}catch(e){}};
 const cnt=s=>F.filter(f=>f.sev===s).length,real=F.filter(f=>f.check!=='CONVENTION'),expl=F.length-real.length;
 $('#proj').textContent=M.project+(M.hi?' · design chainage '+chs(M.lo)+' to '+chs(M.hi):'')+' · generated '+M.generated;
 (M.notes||[]).forEach(n=>$('#notes').append(el('div','note warn',esc(n))));
-$('#lead').textContent=F.length?(M.docs.length+' documents were read and '+D.entities.length+' structures matched across them. They disagree in '+real.length+' places: '+cnt('Critical')+' critical, '+cnt('Major')+' major and '+(cnt('Minor')+cnt('Advisory')-expl)+' minor or advisory.'+(expl?' A further '+expl+' apparent difference'+(expl>1?'s were':' was')+' checked and found to be the same value stated on two conventions.':'')+(M.exposure?' Where the estimate allows a value to be put on a difference, the indicative total is '+lakh(M.exposure)+'.':'')):'No disagreement was found between the documents read.';
-[[real.length,'observations to review'],[cnt('Critical'),'critical'],[cnt('Major'),'major'],[D.entities.length,'structures matched'],[M.exposure?lakh(M.exposure):'none','indicative priced exposure'+(M.priced?', '+M.priced+' items':'')],[expl,'differences explained, not errors'],].concat(D.bench?[[D.bench.detected+' / '+D.bench.trials,'seeded errors detected']]:[]).forEach(([b,s])=>{const k=el('div','kpi');k.innerHTML='<b>'+esc(b)+'</b><span>'+esc(s)+'</span>';$('#kpis').append(k)});
+$('#lead').textContent=F.length?(M.docs.length+' documents were read and '+D.entities.length+' structures and junctions matched across them. They disagree in '+real.length+' places: '+cnt('Critical')+' critical, '+cnt('Major')+' major and '+(cnt('Minor')+cnt('Advisory')-expl)+' minor or advisory.'+(expl?' A further '+expl+' apparent difference'+(expl>1?'s were':' was')+' checked and found to be the same value stated on two conventions.':'')+(M.exposure?' Where the estimate allows a value to be put on a difference, the indicative total is '+lakh(M.exposure)+'.':'')):'No disagreement was found between the documents read.';
+[[real.length,'observations to review'],[cnt('Critical'),'critical'],[cnt('Major'),'major'],[D.entities.length,'structures and junctions matched'],[M.exposure?lakh(M.exposure):'none','indicative priced exposure'+(M.priced?', '+M.priced+' items':'')],[expl,'differences explained, not errors'],].concat(D.bench?[[D.bench.detected+' / '+D.bench.trials,'seeded errors detected']]:[]).forEach(([b,s])=>{const k=el('div','kpi');k.innerHTML='<b>'+esc(b)+'</b><span>'+esc(s)+'</span>';$('#kpis').append(k)});
 F.filter(f=>f.check!=='CONVENTION').slice(0,6).forEach(f=>{const li=el('li');li.innerHTML='<span class="tag '+f.sev+'">'+f.sev+'</span><a href="#'+f.id+'" data-go="'+f.id+'">'+esc(f.title)+'</a>'+(f.impact?' <span class="imp">'+inr(f.impact)+'</span>':'');$('#first').append(li)});
 if(!F.length)$('#first').append(el('li',null,'Nothing to review.'));
 $('#docs').innerHTML='<tr><th>Document</th><th>Structures read</th><th>Observations citing it</th></tr>'+M.docs.map(d=>{const v=M.per_doc[d];return '<tr><td>'+esc(d)+'<div class="sub" style="font-size:12px">'+esc(v.file)+'</div></td><td>'+v.structures+'</td><td>'+v.observations+'</td></tr>'}).join('');
+if((D.passed||[]).length)$('#agree').innerHTML=D.passed.map(p=>'<li>'+esc(p)+'</li>').join('');else $('#agreeP').style.display='none';
+if(D.closed){const n=x=>F.filter(f=>f.status===x).length;$('#sinceP').style.display='';$('#sinceL').textContent=D.closed.length+' observation'+(D.closed.length===1?'':'s')+' from the last review closed, '+n('still open')+' still open, '+n('new')+' new in this revision.';
+$('#closedT').innerHTML='<tr><th>Earlier ID</th><th>Severity</th><th>Observation</th><th>Decision then</th></tr>'+D.closed.map(c=>'<tr><td>'+esc(c.id)+'</td><td>'+esc(c.sev)+'</td><td>'+esc(c.title)+'</td><td>'+esc(c.decision)+'</td></tr>').join('')}
 // strip chart
 (function(){const docs=M.docs;if(!D.entities.length||!M.hi){$('#strip').innerHTML='<div class="empty">No structures were read, so there is nothing to plot.</div>';return}
 const W=1100,L=150,R=20,H=26*docs.length+34,lo=M.lo,hi=M.hi,x=c=>L+(Math.min(Math.max(c,lo),hi)-lo)/(hi-lo)*(W-L-R);
@@ -116,7 +122,7 @@ $('#open').onclick=e=>{st.open=!st.open;e.target.setAttribute('aria-pressed',st.
 $('#clr').onclick=()=>{st={sev:new Set(SEV),chk:'',q:'',key:'',sort:st.sort,open:false};$('#chk').value='';$('#q').value='';$('#open').setAttribute('aria-pressed','false');document.querySelectorAll('#sevbar .chip').forEach(b=>b.setAttribute('aria-pressed','true'));draw()};
 const cells=t=>{const p=t.split(/\s*[|;]\s*/).filter(x=>x!=='');return p.length>2?'<div class="cells">'+p.map(x=>'<span>'+esc(x)+'</span>').join('')+'</div>':'<pre>'+esc(t)+'</pre>'};
 function card(f){const r=rev[f.id]||{},d=el('details','f '+f.sev+(r.status?' done':''));d.id=f.id;
-d.innerHTML='<summary><span class="id">'+f.id+'</span><span class="sev">'+f.sev+'</span><span class="t">'+esc(f.title)+'<small>'+esc(D.checks[f.check]||f.check)+(f.ch?' · '+chs(f.ch):'')+(r.status?' · <b>'+esc(r.status)+'</b>':'')+'</small></span><span class="imp">'+(f.impact?inr(f.impact):'')+'</span></summary>';
+d.innerHTML='<summary><span class="id">'+f.id+'</span><span class="sev">'+f.sev+'</span><span class="t">'+esc(f.title)+'<small>'+esc(D.checks[f.check]||f.check)+(f.ch?' · '+chs(f.ch):'')+(f.status?' · '+esc(f.status):'')+(r.status?' · <b>'+esc(r.status)+'</b>':'')+'</small></span><span class="imp">'+(f.impact?inr(f.impact):'')+'</span></summary>';
 const b=el('div','body');let h='';if(f.detail)h+='<p>'+esc(f.detail)+'</p>';
 const vk=Object.keys(f.values);if(vk.length)h+='<div class="lab">Value in each document</div><table class="v">'+vk.map(k=>'<tr><td>'+esc(k)+'</td><td>'+esc(f.values[k])+'</td></tr>').join('')+'</table>';
 if(f.impact)h+='<div class="lab">Indicative impact</div><p><b>'+inr(f.impact)+'</b>. '+esc(f.impact_note)+'</p>';else if(f.impact_note)h+='<div class="lab">Impact</div><p>'+esc(f.impact_note)+'</p>';

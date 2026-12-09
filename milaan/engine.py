@@ -5,9 +5,11 @@ from .core import Finding, ch_s, span_sig, span_total, span_str, inr
 from .sources import SB, MR, CE, PPT, TS
 
 NAMES = {"VUP": "Vehicular Underpass", "LVUP": "Light Vehicular Underpass", "PUP": "Pedestrian/Cattle Underpass", "MNB": "Minor Bridge",
-         "MJB": "Major Bridge", "FLY": "Flyover", "FOB": "Foot Over Bridge", "BOXC": "Box Culvert", "PIPEC": "Pipe Culvert", "VIADUCT": "Viaduct"}
-STRUCT = ["FLY", "MJB", "MNB", "VUP", "LVUP", "PUP", "FOB", "BOXC", "PIPEC"]
-CULVERT = ("BOXC", "PIPEC")
+         "MJB": "Major Bridge", "FLY": "Flyover", "FOB": "Foot Over Bridge", "BOXC": "Box Culvert", "PIPEC": "Pipe Culvert", "VIADUCT": "Viaduct",
+         "UTURN": "Major Junction (U-turn)", "JUNC": "Minor Intersection", "GSJ": "Junction below a grade separator"}
+STRUCT = ["FLY", "MJB", "MNB", "VUP", "LVUP", "PUP", "FOB", "BOXC", "PIPEC", "UTURN", "JUNC", "GSJ"]
+CULVERT = ("BOXC", "PIPEC")                              # closely spaced and alike: matched within TOL only
+SOFT = CULVERT + ("UTURN", "JUNC", "GSJ")                # absent or different is Major, not Critical   # items matched within TOL only, and Major rather than Critical when absent
 TOL, FAR = 30, 100   # culverts are closely spaced and alike, so they are never matched beyond TOL
 PRECEDENCE = [SB, CE, MR, PPT]   # assumed order of authority; stated in every action, changeable
 CONS = "Annexure I(c)(iv) of the hackathon notice: structure details must be consistent across schedules, reports and drawings."
@@ -46,8 +48,21 @@ def _rate(e):
     f = e["m"].get(CE)
     return (f.attrs.get("amount"), f.attrs.get("area")) if f else (None, None)
 
-def entity_checks(ents, sources):
+def entity_checks(ents, sources, complete=None):
+    """complete: {(document, kind): False} for tables whose rows could not all be read. Nothing is reported as
+    missing from such a table: an unread row is not an absent structure."""
     out = []
+    complete = complete or {}
+    gsj = {d: [f for f in fs if f.kind == "GSJ"] for d, fs in sources.items()}
+    for d, fs in sources.items():      # one junction scheduled in two tables of the same document
+        for f in fs:
+            if f.kind != "JUNC": continue
+            g = next((x for x in gsj[d] if abs(x.ch - f.ch) <= TOL), None)
+            if g:
+                out.append(Finding("DUPLICATE", "Major", f"{d} lists the junction at {ch_s(f.ch)} twice: as a minor intersection and below a grade separator",
+                    f"{f.src.where} lists it as an at-grade minor intersection; {g.src.where} lists it as an intersection below a grade-separated structure.",
+                    [f.src, g.src], {f.src.where: ch_s(f.ch), g.src.where: ch_s(g.ch)}, "Keep the junction in one table only, so that its development is specified and priced once.",
+                    "Internal consistency of the schedule.", None, "", f"JUNC@{f.ch}", f.ch))
     med = {}
     for k in STRUCT:
         am = [f.attrs["amount"] for f in sources.get(CE, []) if f.kind == k and f.attrs.get("amount")]
@@ -55,12 +70,14 @@ def entity_checks(ents, sources):
     for e in ents:
         k, m = e["kind"], e["m"]; nm = NAMES[k]; label = f"{nm} at {ch_s(e['ch'])}"
         ev = [f.src for f in m.values()]
-        missing = [d for d in e["covering"] if d not in m]
+        missing = [d for d in e["covering"] if d not in m and complete.get((d, k), True)]
+        if k == "JUNC":      # listed under grade-separated junctions elsewhere: already reported, or simply a different table
+            missing = [d for d in missing if not any(abs(x.ch - e["ch"]) <= TOL for x in gsj.get(d, []))]
         if missing:
             imp, note = None, ""
             if CE in missing and k in med: imp, note = med[k], f"No cost provision found; valued at the median estimate for a {nm} in the workbook."
             elif CE in m and SB in missing and m[CE].attrs.get("amount"): imp, note = m[CE].attrs["amount"], "Estimate carries a cost for a structure absent from Schedule B."
-            out.append(Finding("XDOC-MISSING", "Major" if k in CULVERT else "Critical", f"{label} is listed in {', '.join(m)} but not in {', '.join(missing)}",
+            out.append(Finding("XDOC-MISSING", "Major" if k in SOFT else "Critical", f"{label} is listed in {', '.join(m)} but not in {', '.join(missing)}",
                 f"No {nm} within {TOL if k in CULVERT else FAR} m of this chainage was found in {', '.join(missing)}, which list{'s' if len(missing) == 1 else ''} other structures of this type.",
                 ev, {d: ch_s(f.ch) for d, f in m.items()} | {d: "absent" for d in missing},
                 (f"Schedule B defines the contract scope. If the structure is to be built, add it to Schedule B; if not, remove it and its cost from {', '.join(m)}."
@@ -101,7 +118,7 @@ def entity_checks(ents, sources):
                     if amt and CE in tot and tot[CE]:
                         ref = tot.get(SB, max(tot.values())); imp = abs(ref - tot[CE]) / tot[CE] * amt
                         note = f"Estimate amount {inr(amt)} for {tot[CE]:g} m, scaled to the {abs(ref - tot[CE]):g} m difference in total length."
-                    out.append(Finding("XDOC-SPAN", "Major" if k in CULVERT else "Critical", f"{label}: total length differs ({', '.join(f'{t:g} m' for t in sorted(set(tot.values())))})",
+                    out.append(Finding("XDOC-SPAN", "Major" if k in SOFT else "Critical", f"{label}: total length differs ({', '.join(f'{t:g} m' for t in sorted(set(tot.values())))})",
                         det, ev, vals, f"Scope and estimate must describe one structure; {_gov(list(sp))} states {span_str(sp[_gov(list(sp))])}. Correct whichever is superseded.",
                         CONS, imp, note, e["key"], e["ch"]))
         sk = {d: (f.attrs.get("skew") or 0) for d, f in m.items() if f.attrs.get("has_skew_col")}
@@ -110,6 +127,14 @@ def entity_checks(ents, sources):
             out.append(Finding("XDOC-SKEW", "Major", f"{label}: skew angle differs ({', '.join(show(v) for v in sorted(set(sk.values())))})",
                 "; ".join(f"{d}: {show(v)}" for d, v in sk.items()) + ".", [m[d].src for d in sk], {d: show(v) for d, v in sk.items()},
                 "Confirm skew from the GAD; skew changes deck area and bearing layout.", CONS, None, "", e["key"], e["ch"]))
+        keys = sorted({k2 for f in m.values() for k2 in (f.attrs.get("cmp") or {})})
+        for k2 in keys:
+            vals = {d: f.attrs["cmp"][k2] for d, f in m.items() if k2 in (f.attrs.get("cmp") or {})}
+            if len(set(vals.values())) > 1:
+                show = lambda v: f"{v:g}" if isinstance(v, float) else str(v)
+                out.append(Finding("XDOC-ATTR", "Major" if k2 in ("junction type", "vertical clearance (m)") else "Minor", f"{label}: {k2} differs ({', '.join(sorted({show(v) for v in vals.values()}))})",
+                    "; ".join(f"{d}: {show(v)}" for d, v in vals.items()) + ".", [m[d].src for d in vals], {d: show(v) for d, v in vals.items()},
+                    f"Adopt one value in all documents; {_gov(list(vals))} states {show(vals[_gov(list(vals))])}.", CONS, None, "", e["key"], e["ch"]))
         pr = {d: f.attrs["proposal"] for d, f in m.items() if f.attrs.get("proposal") in ("new", "reconstruction")}
         if len(set(pr.values())) > 1:
             out.append(Finding("XDOC-CLASS", "Major", f"{label}: classified as new construction in {', '.join(d for d, v in pr.items() if v == 'new')} and as reconstruction in {', '.join(d for d, v in pr.items() if v != 'new')}",
@@ -214,6 +239,76 @@ def tcs_checks(t_sb, t_ts, ents):
                 "Internal consistency of Schedule B: clause 2.9 (structures) against clause 2.10 (cross-sections).", None, "Approach walls and slip roads may be unpriced; not valued.", e["key"], f.ch))
     return out
 
+def tcs_quantity(sources, t_sb, passed):
+    """Length of each cross-section type: Schedule B's TCS table against the estimate's lane-configuration sheet."""
+    out = []
+    lane = {f.attrs["tcs"]: f for f in sources.get(CE, []) if f.kind == "LANE"}
+    if not lane or not t_sb: return out
+    sched = defaultdict(list)
+    for t in t_sb: sched[t.attrs["tcs"]].append(t)
+    same = 0
+    for k in sorted(set(lane) | set(sched)):
+        a = sum(t.attrs["length"] for t in sched.get(k, [])); f = lane.get(k); b = f.attrs["total"] if f else 0
+        if abs(a - b) < 0.5: same += 1; continue
+        ev = ([f.src] if f else []) + [t.src for t in sched.get(k, [])[:3]]
+        out.append(Finding("TCS-QTY", "Critical" if abs(a - b) >= 100 else "Major", f"{k}: Schedule B totals {a:g} m, the estimate is built on {b:g} m",
+            f"Schedule B assigns {k} to {len(sched.get(k, []))} stretch(es) totalling {a:g} m. The estimate's lane-configuration sheet uses {b:g} m for {k}. Pavement, earthwork and drain quantities follow this length.",
+            ev, {SB: f"{a:g} m", CE: f"{b:g} m", "difference": f"{a - b:+g} m"}, "Recompute the quantities on the scheduled length, or correct the schedule.",
+            "Annexure I(a) of the notice: quantity checks; estimate quantities must follow the scheduled cross-sections.", None, "Not valued: the rate per metre differs by cross-section.", f"TCSQ@{k}"))
+    if same: passed.append(f"Cross-section lengths: {same} of {len(set(lane) | set(sched))} TCS types have the same total length in Schedule B and in the estimate's lane-configuration sheet.")
+    return out
+
+def passed_checks(ents, F, sources, t_sb, t_ts, passed):
+    """Plain statements of what was checked and found consistent. A reviewer needs these as much as the differences."""
+    bad = {f.key for f in F if f.check != "CONVENTION"}
+    for kind in STRUCT:
+        es = [e for e in ents if e["kind"] == kind and len(e["m"]) >= 2]
+        if not es: continue
+        ok = sum(1 for e in es if e["key"] not in bad); docs = sorted({d for e in es for d in e["m"]}, key=lambda d: PRECEDENCE.index(d) if d in PRECEDENCE else 9)
+        passed.append(f"{NAMES[kind]}: {ok} of {len(es)} agree in every document that lists them ({', '.join(docs)}).")
+    if t_sb and t_ts and not any(f.check == "TCS-XDOC" for f in F):
+        passed.append(f"TCS schedule: all {len(t_sb)} stretches in Schedule B match the standalone TCS schedule in limits and type.")
+    if t_sb and not any(f.check in ("TCS-CONT", "TCS-ARITH") for f in F):
+        passed.append(f"TCS schedule: continuous from start to end with no gap or overlap; every length equals To minus From ({sum(t.attrs['length'] for t in t_sb) / 1000:.3f} km).")
+    ce = [f for f in sources.get(CE, []) if f.kind == "COST" and f.attrs["item"] != "TOTAL"]
+    if ce and (MR in sources or PPT in sources):
+        diff = sum(1 for f in F if f.check == "COST-CHAIN" and f.key != "COST@TOTAL")
+        passed.append(f"Cost abstract: {len(ce) - diff} of {len(ce)} sub-estimate lines are quoted correctly outside the workbook.")
+    return passed
+
+def internal_checks(sources):
+    """Checks inside one document: a junction below a grade separator needs a structure there, and structures of
+    one type normally share one vertical clearance."""
+    out = []
+    for d, fs in sources.items():
+        st = [f for f in fs if f.kind in ("VUP", "LVUP", "PUP", "SVUP", "FLY")]
+        if st:
+            for g in (f for f in fs if f.kind == "GSJ"):
+                near = min(st, key=lambda x: abs(x.ch - g.ch)); dist = abs(near.ch - g.ch)
+                if dist == 0: continue
+                if dist <= FAR:
+                    out.append(Finding("INTERNAL", "Minor" if dist <= 10 else "Major", f"{d}: junction below a grade separator at {ch_s(g.ch)}, but the {NAMES[near.kind]} is at {ch_s(near.ch)}",
+                        f"The junction table and the structure table of the same document differ by {dist} m for what should be one location.", [g.src, near.src],
+                        {g.src.where: ch_s(g.ch), near.src.where: ch_s(near.ch)}, "Use the structure's chainage in the junction table.", "Internal consistency of the document.", None, "", f"GSJ@{g.ch}@{d}", g.ch))
+                else:
+                    out.append(Finding("INTERNAL", "Major", f"{d}: junction below a grade separator at {ch_s(g.ch)}, but no grade-separated structure is listed there",
+                        f"The nearest underpass or flyover in the same document is the {NAMES[near.kind]} at {ch_s(near.ch)}, {dist} m away.", [g.src, near.src],
+                        {g.src.where: ch_s(g.ch), "nearest structure": ch_s(near.ch)}, "Confirm whether a structure is proposed here; correct the junction table or add the structure.",
+                        "Internal consistency of the document.", None, "", f"GSJ@{g.ch}@{d}", g.ch))
+        for kind in ("VUP", "LVUP", "PUP", "SVUP"):
+            rows = [f for f in fs if f.kind == kind and "vertical clearance (m)" in (f.attrs.get("cmp") or {})]
+            if len(rows) < 4: continue
+            vals = [f.attrs["cmp"]["vertical clearance (m)"] for f in rows]; mode = max(set(vals), key=vals.count)
+            if vals.count(mode) < 0.7 * len(vals): continue
+            for f in rows:
+                v = f.attrs["cmp"]["vertical clearance (m)"]
+                if v != mode:
+                    out.append(Finding("INTERNAL", "Major" if v < mode else "Advisory", f"{d}: {NAMES[kind]} at {ch_s(f.ch)} has {v:g} m vertical clearance; the other {vals.count(mode)} have {mode:g} m",
+                        "A clearance below the value used for the rest of the type needs a stated reason." if v < mode else "A clearance above the value used for the rest of the type; confirm it is intended.",
+                        [f.src], {"this structure": f"{v:g} m", "others of this type": f"{mode:g} m"}, "Confirm the clearance against the manual and the GAD.",
+                        "Internal consistency of the document; the document's own prevailing value is the reference, no code clause is cited.", None, "", f"{kind}@{f.ch}", f.ch))
+    return out
+
 def misc_checks(sources, t_sb, limits):
     out = []
     lo, hi = limits
@@ -293,12 +388,35 @@ def group_class(F):
             ev, {"structures": len(fs)} | d, "Confirm each against the existing-structure inventory in Schedule A and use one classification in all documents.", CONS, None, "", "CLASS@pattern", fs[0].ch))
     return out
 
+PASSED = []   # filled by the latest run_checks call
+
+def compare_with_previous(F, previous):
+    """Mark each observation as new or still open against an earlier run's findings, and list those now closed.
+    Observations are matched on what they are about (check type and subject), not on their serial number."""
+    old = {(p["check"], p["key"]): p for p in previous if p.get("key")}
+    now = set()
+    for f in F:
+        k = (f.check, f.key); now.add(k)
+        f.values["_status"] = "still open" if k in old else "new"
+    closed = [{"id": p.get("id", ""), "sev": p.get("sev", ""), "check": p["check"], "title": p.get("title", ""), "decision": p.get("decision", "")} for k, p in old.items() if k not in now]
+    return closed
+
 def run_checks(sources, t_sb, t_ts, limits):
     sources = {d: fs for d, fs in sources.items()}
     ents = build_entities({d: [f for f in fs if f.kind in STRUCT] for d, fs in sources.items()})
     comp, ok = completeness(sources)
-    F = entity_checks(ents, sources) + count_checks(sources, ok) + cost_checks(sources) + tcs_checks(t_sb, t_ts, ents) + misc_checks(sources, t_sb, limits)
+    passed = []
+    F = entity_checks(ents, sources, ok) + count_checks(sources, ok) + cost_checks(sources) + tcs_checks(t_sb, t_ts, ents) + tcs_quantity(sources, t_sb, passed) + internal_checks(sources) + misc_checks(sources, t_sb, limits)
     F = group_class(F)
+    for c in comp:
+        if c["missing_sr"]:
+            first = next(f for f in sources[c["doc"]] if f.kind in STRUCT and f.src.where == c["table"])
+            n = c["missing_sr"]
+            F.append(Finding("UNREAD", "Advisory", f"{c['doc']}, {c['table']}: serial number{'s' if len(n) > 1 else ''} {', '.join(map(str, n))} not found",
+                f"{c['rows']} rows were read; the serial numbers run to {c['rows'] + len(n)}. Either the row is absent or misnumbered in the document, or it is laid out in a way the reader does not handle. "
+                "Because of this, nothing is reported as missing from this table.", [first.src], {"rows read": c["rows"], "serials missing": ", ".join(map(str, n))},
+                "Check the table in the document; correct the numbering or restore the row.", "Completeness of the source table.", None, "", f"UNREAD@{c['doc']}@{c['table']}"))
+    PASSED[:] = passed_checks(ents, F, sources, t_sb, t_ts, passed)
     order = {"Critical": 0, "Major": 1, "Minor": 2, "Advisory": 3}
     F.sort(key=lambda f: (order[f.severity], -(f.impact or 0), f.ch or 0))
     for i, f in enumerate(F, 1): f.values["_id"] = f"F{i:03d}"

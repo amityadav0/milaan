@@ -120,3 +120,17 @@ def test_discover_by_name(tmp_path):
 def test_load_empty_folder_reports_what_is_missing(tmp_path):
     L = load(str(tmp_path), str(tmp_path / "cache"))
     assert L["sources"] == {} and len(L["notes"]) == 5 and L["t_sb"] == []
+
+def test_junction_tables_in_schedule_b():
+    f = S.schedule_b(P("""
+     3.1.1 Major Junctions (U-Turn Facility):
+       1 218+000           X       Aaa Bbb  No       VR          7.0            150
+     3.1.2 Minor Intersections:
+        3      220+280         T     Ccc               -       No         VR             7.0           50
+     3.2       At-Grade Intersections below Grade Separators/ Interchanges: (clause No. 3.4.7 of
+         6          231+300     Y           -       Ddd          NH             10.0           150
+     4      Road Embankment
+         9          299+300     Y           -       Eee          NH             10.0           150
+"""))
+    assert [(x.kind, x.ch) for x in f] == [("UTURN", 218000), ("JUNC", 220280), ("GSJ", 231300)]
+    assert f[1].attrs["cmp"] == {"junction type": "T", "crossroad width (m)": 7.0, "length to develop (m)": 50.0}

@@ -24,7 +24,16 @@ sub-folder: Schedule A, Schedule B, the main report, the TCS schedule (PDF), the
 (Excel) and the appraisal presentation (PowerPoint). Whatever is missing is reported and the checks
 that need it are skipped.
 
-Options: `--project "title"`, `--bench N` (seeded-error trials, 0 to skip), `--no-images`.
+Options: `--project "title"`, `--bench N` (seeded-error trials, 0 to skip), `--no-images`,
+`--previous findings.json` (compare with the review of the earlier revision: each observation is
+marked new or still open, and those the consultant has closed are listed).
+
+For people who will not use a command line:
+
+    python -m milaan serve
+
+opens a local page (127.0.0.1 only) where a DPR is uploaded as a zip or picked as a folder, and past
+reviews are listed. Nothing leaves the computer.
 
 Outputs:
 
@@ -50,9 +59,15 @@ Outputs:
 | TCS schedule | Gaps, overlaps, arithmetic; Schedule B against the standalone TCS schedule |
 | Placement logic | An underpass or flyover in a stretch not assigned an approach cross-section |
 | Leftover content | Chainages or sheets carried over from another project |
+| Cross-section quantity | Length of each TCS type in Schedule B against the estimate's lane-configuration sheet |
+| Junctions | Major junctions, minor intersections and junctions below grade separators across documents; a junction scheduled twice |
+| Within one document | A junction below a grade separator with no structure at that chainage; a vertical clearance unlike the rest of its type |
+| Table numbering | Serial numbers missing from a table; nothing is then reported as missing from that table |
+
+The review page also lists what was checked and agrees.
 
 Structures covered: flyovers, major and minor bridges, vehicular, light vehicular and pedestrian
-underpasses, foot over bridges, box and pipe culverts.
+underpasses, foot over bridges, box and pipe culverts, junctions.
 
 ## Tests
 
@@ -72,10 +87,11 @@ is not in this repository; to run the end-to-end tests against it, set `MILAAN_S
     milaan/evidence.py   source-line image strips from PDF pages
     milaan/report.py     review page, Excel workbook, JSON
     milaan/cli.py        command line
+    milaan/serve.py      local web page (standard library only)
 
 ## Limits
 
-Junctions, service roads, drains and walls are not reconciled item by item. Drawings, Schedules C and
+Service roads, drains and walls are not reconciled item by item. Drawings, Schedules C and
 D and the traffic and pavement reports are not read. No IRC or MoRTH clause is cited and code
 compliance is not checked. The table readers follow the layout of the DPR they were developed on;
 the review page lists exactly which tables were read and how many rows each yielded.

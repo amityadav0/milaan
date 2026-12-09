@@ -9,7 +9,7 @@ from .engine import NAMES, STRUCT
 CHECKS = {"XDOC-SPAN": "Span / length mismatch", "XDOC-ARRANGEMENT": "Span arrangement", "XDOC-MISSING": "Structure missing", "XDOC-CHAINAGE": "Chainage drift",
           "XDOC-SKEW": "Skew angle", "XDOC-CLASS": "Classification", "COUNT": "Count contradiction", "COST-CHAIN": "Cost transcription", "TCS-ARITH": "TCS arithmetic",
           "TCS-CONT": "TCS continuity", "TCS-XDOC": "TCS schedule mismatch", "PLACE": "Placement logic", "LEFTOVER": "Leftover content", "HIDDEN": "Hidden sheets",
-          "HARDCODED": "Typed-in amount", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
+          "HARDCODED": "Typed-in amount", "XDOC-ATTR": "Detail differs", "INTERNAL": "Within one document", "DUPLICATE": "Listed twice", "UNREAD": "Table numbering", "TCS-QTY": "Cross-section quantity", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
 SEV_FILL = {"Critical": "F8D7D3", "Major": "FBE3C8", "Minor": "D6E4FB", "Advisory": "E6E8EB"}
 
 def _exposure(F):
@@ -18,7 +18,7 @@ def _exposure(F):
         if f.impact and f.key != "COST@TOTAL": seen[f.key] = max(seen.get(f.key, 0), f.impact)   # the total is the net of its lines
     return sum(seen.values()), len(seen)
 
-def build(F, ents, comp, bench, meta, paths, out_dir, images=True):
+def build(F, ents, comp, bench, meta, paths, out_dir, images=True, passed=None, closed=None):
     os.makedirs(out_dir, exist_ok=True)
     cache = {}
     def ev(s):
@@ -49,10 +49,10 @@ def build(F, ents, comp, bench, meta, paths, out_dir, images=True):
         for d in {e["doc"] for e in evs}:
             if d in per_doc: per_doc[d]["observations"] += 1
         findings.append({"id": f.values.get("_id"), "sev": f.severity, "check": f.check, "title": f.title, "detail": f.detail,
-                         "values": {k: v for k, v in f.values.items() if k != "_id"}, "action": f.action, "basis": f.basis,
+                         "values": {k: v for k, v in f.values.items() if not k.startswith("_")}, "status": f.values.get("_status", ""), "action": f.action, "basis": f.basis,
                          "impact": f.impact, "impact_note": f.impact_note, "key": f.key, "ch": f.ch, "evidence": evs})
     data = {"meta": meta | {"exposure": exp, "priced": priced, "generated": datetime.date.today().isoformat(), "per_doc": per_doc},
-            "checks": CHECKS, "names": NAMES, "bench": bench, "comp": comp, "entities": register, "findings": findings}
+            "checks": CHECKS, "names": NAMES, "bench": bench, "comp": comp, "entities": register, "findings": findings, "passed": list(passed or []), "closed": closed}
     with open(os.path.join(os.path.dirname(__file__), "template.html"), encoding="utf-8") as fh: html = fh.read()
     with open(os.path.join(out_dir, "review.html"), "w", encoding="utf-8") as fh:
         fh.write(html.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
@@ -72,19 +72,26 @@ def _xlsx(data, path):
     ws.append([]); ws.append(["Document", "File", "Structures read", "Observations citing it"]); hdr(ws, ws.max_row)
     for d, v in meta["per_doc"].items(): ws.append([d, v["file"], v["structures"], v["observations"]])
     for n in meta.get("notes", []): ws.append([n])
+    if data["passed"]:
+        ws.append([]); ws.append(["What was checked and agrees"]); ws.cell(ws.max_row, 1).font = Font(bold=True)
+        for p in data["passed"]: ws.append([p])
     for col, w in zip("ABCD", [34, 56, 18, 24]): ws.column_dimensions[col].width = w
     ws = wb.create_sheet("Observations")
-    head = ["ID", "Severity", "Type of check", "Design chainage", "Observation", "Details", "Value in each document", "Evidence (document, page / sheet, row)", "Basis",
+    head = ["ID", "Severity", "Since last review", "Type of check", "Design chainage", "Observation", "Details", "Value in each document", "Evidence (document, page / sheet, row)", "Basis",
             "Suggested action", "Indicative impact (Rs)", "Basis of impact", "Officer decision", "Officer remarks"]
     ws.append(head); hdr(ws, 1)
     for f in F:
-        ws.append([f["id"], f["sev"], CHECKS.get(f["check"], f["check"]), ch_s(f["ch"]) if f["ch"] else "", f["title"], f["detail"], "\n".join(f"{k}: {v}" for k, v in f["values"].items()),
+        ws.append([f["id"], f["sev"], f["status"], CHECKS.get(f["check"], f["check"]), ch_s(f["ch"]) if f["ch"] else "", f["title"], f["detail"], "\n".join(f"{k}: {v}" for k, v in f["values"].items()),
                    "\n".join(e["ref"] for e in f["evidence"]), f["basis"], f["action"], round(f["impact"]) if f["impact"] else None, f["impact_note"], "", ""])
         ws.cell(ws.max_row, 2).fill = PatternFill("solid", fgColor=SEV_FILL[f["sev"]])
-    for col, w in zip("ABCDEFGHIJKLMN", [7, 10, 20, 12, 52, 60, 40, 44, 40, 48, 16, 36, 16, 30]): ws.column_dimensions[col].width = w
+    for col, w in zip("ABCDEFGHIJKLMNO", [7, 10, 12, 20, 12, 52, 60, 40, 44, 40, 48, 16, 36, 16, 30]): ws.column_dimensions[col].width = w
     for row in ws.iter_rows(min_row=2):
         for c in row: c.alignment = Alignment(wrap_text=True, vertical="top")
-    ws.freeze_panes = "E2"; ws.auto_filter.ref = ws.dimensions
+    ws.freeze_panes = "F2"; ws.auto_filter.ref = ws.dimensions
+    if data["closed"] is not None:
+        ws = wb.create_sheet("Closed since last review"); ws.append(["Earlier ID", "Severity", "Type of check", "Observation", "Officer decision then"]); hdr(ws, 1)
+        for c in data["closed"]: ws.append([c["id"], c["sev"], CHECKS.get(c["check"], c["check"]), c["title"], c["decision"]])
+        for col, w in zip("ABCDE", [10, 10, 22, 90, 22]): ws.column_dimensions[col].width = w
     ws = wb.create_sheet("Structure register")
     docs = meta["docs"]
     ws.append(["Structure", "Design chainage"] + [f"{d}: chainage" for d in docs] + [f"{d}: span" for d in docs] + ["Absent from", "Worst observation"]); hdr(ws, 1)

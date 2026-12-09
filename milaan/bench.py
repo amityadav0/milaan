@@ -25,7 +25,12 @@ def run(sources, t_sb, t_ts, limits, n=300, seed=7):
         elif typ == "span":
             if not f.attrs.get("spans"): continue
             n0, l0 = f.attrs["spans"][0]; f.attrs["spans"] = [(n0 + 1, l0)] + list(f.attrs["spans"][1:])
-        elif typ == "drop": del S[d][idx]
+        elif typ == "drop":
+            gone = S[d][idx]; del S[d][idx]
+            for x in S[d]:      # a genuine omission leaves the table's serial numbers continuous
+                try:
+                    if x.src.where == gone.src.where and x.kind in STRUCT and float(x.attrs["sr"]) > float(gone.attrs["sr"]): x.attrs["sr"] = float(x.attrs["sr"]) - 1
+                except (TypeError, ValueError, KeyError): pass
         elif typ == "skew":
             if not f.attrs.get("has_skew_col"): continue
             f.attrs["skew"] = (f.attrs.get("skew") or 0) + 10

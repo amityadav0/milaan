@@ -1,6 +1,6 @@
 """Deterministic extractors, one per document type. No language model reads a number."""
 import re, openpyxl
-from .core import Fact, Src, CH, SPAN, parse_spans, span_total
+from .core import Fact, Src, CH, SPAN, SPANCHAIN, parse_spans, span_total
 
 ROW = re.compile(r"^\s*(\d{1,3})\.?\s+" + CH + r"\s+(.*)$")
 TCSROW = re.compile(r"^\s*(\d{1,3})\s+" + CH + r"\s+" + CH + r"\s+(\d+)\s+(TCS\s*-?\s*\w+)")
@@ -20,7 +20,20 @@ def tcs_rows(doc, pages):
                             attrs={"sr": int(m[1]), "length": int(m[6]), "tcs": re.sub(r"\s", "", m[7]).upper()}))
     return out
 
+JTYPE = re.compile(r"^\s*([TYX+])\s")
+
+def _junction(rest):
+    """Junction type letter, crossroad carriageway width and length to be developed, as compared attributes."""
+    cmp = {}
+    m = JTYPE.match(rest)
+    if m: cmp["junction type"] = m.group(1)
+    nums = re.findall(r"(?<![\w+.])(\d+(?:\.\d+)?)(?![\w+.])", rest)
+    if len(nums) >= 2: cmp["crossroad width (m)"] = float(nums[-2]); cmp["length to develop (m)"] = float(nums[-1])
+    return cmp
+
 SB_SECTIONS = [
+    (r"^\s*3\.1\.1\s+Major Junctions", "UTURN", "", "3.1.1"), (r"^\s*3\.1\.2\s+Minor Intersections", "JUNC", "", "3.1.2"),
+    (r"^\s*3\.2\s+At-Grade Intersections below", "GSJ", "", "3.2"), (r"^\s*(3\.3|4)\s+[A-Z]", None, "", ""),
     (r"^\s*2\.9\.1\s+Vehicle Overpass", "VOP", "", "2.9.1"), (r"^\s*2\.9\.2\s+Vehicle Underpass", "VUP", "new", "2.9.2"),
     (r"^\s*2\.9\.3\s+Light Vehicle", "LVUP", "new", "2.9.3"), (r"^\s*2\.9\.4\s+Small Vehicle", "SVUP", "new", "2.9.4"),
     (r"^\s*2\.9\.5\s+Cattle", "PUP", "new", "2.9.5"), (r"^\s*2\.9\.6\s", None, "", ""), (r"^\s*2\.9\.8\s+Flyover", "FLY", "new", "2.9.8"),
@@ -59,11 +72,19 @@ def schedule_b(pages):
                 end = re.search(r"\d+\s*[xX]\s*[\d.]+", rest).end()
                 t = re.search(r"\s(\d+(?:\.\d+)?)", rest[end:])
                 if t: a["total_len"] = float(t.group(1))
+            if cur in ("VUP", "LVUP", "PUP", "SVUP") and sp:
+                end = SPANCHAIN.search(rest).end()
+                vc = re.match(r"\s+(\d+(?:\.\d+)?)(?=\s|$)", rest[end:])
+                if vc: a["cmp"] = {"vertical clearance (m)": float(vc.group(1))}
+            if cur in ("UTURN", "JUNC"): a.update(spans=None, skew=None, has_skew_col=False, cmp=_junction(rest))
+            if cur == "GSJ": a.update(spans=None, skew=None, has_skew_col=False, proposal="")
             out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(SB, p, l, ln.strip(), "clause " + sec), attrs=a))
     return out
 
 MR_CAP = re.compile(r"Table\s+[\d.-]+\s+Proposed\s+(Flyover|VUP|LVUP|PUP|FOB)", re.I)
 MR_KIND = {"flyover": "FLY", "vup": "VUP", "lvup": "LVUP", "pup": "PUP", "fob": "FOB"}
+MR_CAP2 = [(re.compile(r"Table\s+[\d.-]+\s+Locations? of U-?Turn", re.I), "UTURN"), (re.compile(r"Table\s+[\d.-]+\s+Locations? of Minor Intersections", re.I), "JUNC"),
+           (re.compile(r"Table\s+[\d.-]+\s+Locations? of Junctions with Grade Separated", re.I), "GSJ")]
 LABELS = {"Flyover": "FLY", "Flyovers": "FLY", "Major Bridge": "MJB", "Major Bridges": "MJB", "Minor Bridge": "MNB",
           "Minor Bridges": "MNB", "VUP": "VUP", "LVUP": "LVUP", "PUP": "PUP", "Vehicular": "VUP", "Light Vehicular": "LVUP",
           "Pedestrian": "PUP", "Foot Over": "FOB", "FOB": "FOB", "Box Culvert": "BOXC", "Box Culverts": "BOXC",
@@ -88,8 +109,8 @@ def main_report(pages):
             ctx = "Table " + cap.group(1); title = cap.group(2).lower()
             ctxkind = "key" if ("key features" in title and "propos" in title) else ("improve" if "improvement to structures" in title else "")
             mk = MR_CAP.search(ln)
-            cur = MR_KIND[mk.group(1).lower()] if mk else None
-            hit = bool(mk)
+            cur = MR_KIND[mk.group(1).lower()] if mk else next((k for rx, k in MR_CAP2 if rx.search(ln)), None)
+            hit = cur is not None
         if re.match(r"^\s*\d+\.\d+\.?\s+[A-Z]", ln) and cur and not ROW.match(ln): cur = None
         if hit: continue
         if cur:
@@ -99,8 +120,12 @@ def main_report(pages):
                 if not sp and cur == "FLY":
                     near = " ".join(pl[j][2] for j in (i - 1, i + 1) if 0 <= j < len(pl))
                     sp = [(int(a), float(b)) for a, b in SPAN.findall(near)] or None
-                out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(MR, p, l, ln.strip(), ctx),
-                                attrs={"sr": int(m[1]), "spans": sp, "skew": _skew(rest), "has_skew_col": cur != "FLY", "proposal": "new"}))
+                if cur in ("UTURN", "JUNC", "GSJ"):
+                    out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(MR, p, l, ln.strip(), ctx), attrs={"sr": int(m[1]), "spans": None, "skew": None, "has_skew_col": False,
+                                    "cmp": _junction(rest) if cur != "GSJ" else {}}))
+                else:
+                    out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(MR, p, l, ln.strip(), ctx),
+                                    attrs={"sr": int(m[1]), "spans": sp, "skew": _skew(rest), "has_skew_col": cur != "FLY", "proposal": "new"}))
         if ctxkind:
             nos = re.findall(r"(\d+)\s*Nos\.?", ln)
             if nos:
@@ -211,6 +236,11 @@ def cost_xlsx(path):
                     out.append(Fact("HARDCODED", None, Src(CE, 0, ri, f"{lab[ri].attrs['name']} | {r[2]} (typed value, not a formula)", ws.title), attrs={"item": lab[ri].attrs["item"], "name": lab[ri].attrs["name"], "amount": float(r[2]), "formulas": formulas}))
         except Exception:
             pass
+    ws = _sheet(wb, "lane", "config")
+    if ws is not None:
+        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
+            if len(r) > 4 and isinstance(r[1], str) and r[1].strip().upper().startswith("TCS") and num(r[2]) is not None:
+                out.append(Fact("LANE", None, Src(CE, 0, ri, txt(r, 5), ws.title), attrs={"tcs": re.sub(r"\s", "", r[1]).upper(), "total": num(r[2]), "structure": num(r[3]) or 0.0}))
     hidden = [w.title for w in wb.worksheets if w.sheet_state != "visible"]
     out.append(Fact("WBMETA", None, Src(CE, 0, 0, "", "workbook"), attrs={"sheets": len(wb.sheetnames), "hidden": hidden}))
     ws = _sheet(wb, "tcs", "schedule")
@@ -243,7 +273,7 @@ def pptx_facts(path):
             if not rows: continue
             hdr = [h.lower() for h in rows[0]]
             col = lambda *keys: next((i for i, h in enumerate(hdr) if any(k in h for k in keys)), None)
-            cch, ctype, cspan, cskew, crem = col("chainage"), col("structure type"), col("span"), col("skew"), col("remarks")
+            cch, ctype, cspan, cskew, crem, cvc = col("chainage"), col("structure type"), col("span"), col("skew"), col("remarks"), col("vertical clearance")
             for ri, r in enumerate(rows[1:], 2):
                 txt = " ; ".join(r)
                 if cch is not None and re.search(CH, r[cch] or ""):
@@ -259,6 +289,7 @@ def pptx_facts(path):
                     a = {"sr": r[0], "spans": parse_spans(r[cspan]) if cspan is not None else None, "skew": _skew(r[cskew]) if cskew is not None else None,
                          "has_skew_col": cskew is not None, "proposal": "new" if "new" in prop else ("reconstruction" if "reconstruct" in prop else ""),
                          "viaduct": heading == "Viaducts"}
+                    if cvc is not None and re.fullmatch(r"\d+(\.\d+)?", r[cvc] or ""): a["cmp"] = {"vertical clearance (m)": float(r[cvc])}
                     out.append(Fact(kind, int(m.group(1)) * 1000 + int(m.group(2)), Src(PPT, si, ri, txt, heading or "table"), attrs=a))
                 # counts
                 if len(r) >= 3 and "description" in " ".join(hdr):

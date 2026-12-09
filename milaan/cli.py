@@ -1,14 +1,14 @@
 """Command line: python -m milaan <DPR folder> [output folder]"""
-import argparse, collections, os, re, sys
+import argparse, collections, json, os, re, sys
 from .pipeline import load, SA
-from .engine import run_checks, PRECEDENCE
+from .engine import run_checks, PRECEDENCE, PASSED, compare_with_previous
 from . import bench, report
 from .core import inr, pdf_pages
 from .sources import SB
 
 LIMITS = [
     "Reads Schedule B, the main report, the cost workbook, the presentation and the TCS schedule. Schedules C and D, the traffic and pavement reports, the drawings and the alignment file are not checked; Schedule A is read only for the project limits.",
-    "Junctions, service roads, drains and retaining walls are not reconciled item by item.",
+    "Service roads, drains, retaining walls, bus bays and toll facilities are not reconciled item by item.",
     "Rupee figures are indicative: they scale the workbook's own amount for a structure and ignore substructure, approaches and walls.",
     "The order of authority between documents is an assumption and should be confirmed by the Authority.",
     "The span-convention explanation (square against skew span) is arithmetic; a bridge engineer should confirm it before it is relied on.",
@@ -26,35 +26,54 @@ def project_name(L, folder):
         if c: return re.sub(r"\s+", " ", min(c, key=len)).strip()
     return os.path.basename(os.path.abspath(folder))
 
+def review(folder, out, project=None, bench_n=300, images=True, previous=None, say=print):
+    """Run the whole review on a folder. Returns (exit code, summary dict)."""
+    os.makedirs(out, exist_ok=True)
+    L = load(folder, os.path.join(out, "cache")); L["cache"] = os.path.join(out, "cache")
+    if not L["sources"]:
+        say(f"No DPR documents were recognised in {folder}")
+        for n in L["notes"]: say(" - " + n)
+        return 2, {"notes": L["notes"]}
+    ents, F, comp = run_checks(L["sources"], L["t_sb"], L["t_ts"], L["limits"])
+    passed = list(PASSED); closed = None
+    if previous:
+        with open(previous, encoding="utf-8") as fh: closed = compare_with_previous(F, json.load(fh)["findings"])
+    B = bench.run(L["sources"], L["t_sb"], L["t_ts"], L["limits"], n=bench_n) if bench_n else None
+    meta = {"project": project or project_name(L, folder), "lo": L["design"][0], "hi": L["design"][1], "docs": list(L["sources"]),
+            "precedence": " over ".join(d for d in PRECEDENCE if d in L["sources"]) or "the first document listed", "limits": LIMITS, "notes": L["notes"]}
+    data = report.build(F, ents, comp, B, meta, L["files"], out, images=images, passed=passed, closed=closed)
+    sev = collections.Counter(f.severity for f in F)
+    say(meta["project"])
+    say(f"Documents read: {', '.join(L['sources'])}")
+    for n in L["notes"]: say("Note: " + n)
+    say(f"{len(ents)} structures and junctions matched; {len(F)} observations ({sev['Critical']} critical, {sev['Major']} major, {sev['Minor']} minor, {sev['Advisory']} advisory)")
+    if closed is not None:
+        st = collections.Counter(f.values.get("_status") for f in F)
+        say(f"Against the earlier review: {len(closed)} closed, {st['still open']} still open, {st['new']} new")
+    if data["meta"]["exposure"]: say("Indicative priced exposure: " + inr(data["meta"]["exposure"]))
+    if B: say(f"Seeded-error recall: {B['detected']} of {B['trials']}")
+    gaps = [c for c in comp if c["rows"] != c["expected"]]
+    if gaps: say("Tables with unread rows: " + "; ".join(f"{c['doc']} {c['table']} ({c['rows']}/{c['expected']})" for c in gaps))
+    say("Wrote " + os.path.join(out, "review.html") + ", observations.xlsx, findings.json")
+    return 0, {"project": meta["project"], "observations": len(F), "critical": sev["Critical"], "major": sev["Major"], "structures": len(ents)}
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="milaan", description="Evidence-linked consistency review of a highway DPR.")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "serve":
+        from .serve import serve
+        sp = argparse.ArgumentParser(prog="milaan serve", description="Local web page: choose a DPR folder or upload a zip, get the review.")
+        sp.add_argument("--port", type=int, default=8765); sp.add_argument("--runs", default="milaan-runs", help="where reviews are kept")
+        o = sp.parse_args(argv[1:]); return serve(o.port, o.runs)
+    ap = argparse.ArgumentParser(prog="milaan", description="Evidence-linked consistency review of a highway DPR. 'milaan serve' starts a local web page instead.")
     ap.add_argument("folder", help="folder holding the DPR documents (sub-folders are searched)")
     ap.add_argument("out", nargs="?", default="milaan-out", help="output folder (default: milaan-out)")
     ap.add_argument("--project", help="project title for the report (default: read from Schedule B, else the folder name)")
     ap.add_argument("--bench", type=int, default=300, metavar="N", help="seeded-error trials for the accuracy figure (0 to skip)")
+    ap.add_argument("--previous", metavar="findings.json", help="findings.json of the review of the earlier revision; observations are then marked new, still open or closed")
     ap.add_argument("--no-images", action="store_true", help="do not render source-line images (smaller, faster report)")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.folder): ap.error(f"not a folder: {a.folder}")
-    os.makedirs(a.out, exist_ok=True)
-    L = load(a.folder, os.path.join(a.out, "cache")); L["cache"] = os.path.join(a.out, "cache")
-    if not L["sources"]:
-        print("No DPR documents were recognised in", a.folder); [print(" -", n) for n in L["notes"]]; return 2
-    ents, F, comp = run_checks(L["sources"], L["t_sb"], L["t_ts"], L["limits"])
-    B = bench.run(L["sources"], L["t_sb"], L["t_ts"], L["limits"], n=a.bench) if a.bench else None
-    meta = {"project": a.project or project_name(L, a.folder), "lo": L["design"][0], "hi": L["design"][1], "docs": list(L["sources"]),
-            "precedence": " over ".join(d for d in PRECEDENCE if d in L["sources"]) or "the first document listed", "limits": LIMITS, "notes": L["notes"]}
-    data = report.build(F, ents, comp, B, meta, L["files"], a.out, images=not a.no_images)
-    sev = collections.Counter(f.severity for f in F)
-    print(f"{meta['project']}")
-    print(f"Documents read: {', '.join(L['sources'])}")
-    for n in L["notes"]: print("Note:", n)
-    print(f"{len(ents)} structures matched; {len(F)} observations ({sev['Critical']} critical, {sev['Major']} major, {sev['Minor']} minor, {sev['Advisory']} advisory)")
-    if data["meta"]["exposure"]: print("Indicative priced exposure:", inr(data["meta"]["exposure"]))
-    if B: print(f"Seeded-error recall: {B['detected']} of {B['trials']}")
-    gaps = [c for c in comp if c["rows"] != c["expected"]]
-    if gaps: print("Tables with unread rows:", "; ".join(f"{c['doc']} {c['table']} ({c['rows']}/{c['expected']})" for c in gaps))
-    print("Wrote", os.path.join(a.out, "review.html"), "observations.xlsx, findings.json")
-    return 0
+    return review(a.folder, a.out, a.project, a.bench, not a.no_images, a.previous)[0]
 
 if __name__ == "__main__":
     sys.exit(main())
