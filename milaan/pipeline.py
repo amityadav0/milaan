@@ -33,9 +33,11 @@ def load(folder, cache, files=None):
     P = lambda k: list(lines(pdf_pages(files[k], cache))) if k in files else []
     sb = P(S.SB)
     sources, notes = {}, []
-    readers = [(S.SB, lambda: S.schedule_b(sb)), (S.MR, lambda: S.main_report(P(S.MR))), (S.CE, lambda: S.cost_xlsx(files[S.CE])), (S.PPT, lambda: S.pptx_facts(files[S.PPT]))]
+    readers = [(SA, lambda: S.schedule_a(P(SA))), (S.SB, lambda: S.schedule_b(sb)), (S.MR, lambda: S.main_report(P(S.MR))), (S.CE, lambda: S.cost_xlsx(files[S.CE])), (S.PPT, lambda: S.pptx_facts(files[S.PPT]))]
     for key, fn in readers:
-        if key not in files: notes.append(f"{key}: not found in the folder; checks that need it were skipped."); continue
+        if key not in files:
+            if key != SA: notes.append(f"{key}: not found in the folder; checks that need it were skipped.")
+            continue
         try: sources[key] = fn()
         except Exception as e: notes.append(f"{key}: could not be read ({type(e).__name__}: {e}); checks that need it were skipped.")
     t_sb, t_ts = S.tcs_rows(S.SB, sb), S.tcs_rows(S.TS, P(S.TS))

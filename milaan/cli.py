@@ -7,7 +7,7 @@ from .core import inr, pdf_pages
 from .sources import SB
 
 LIMITS = [
-    "Reads Schedule B, the main report, the cost workbook, the presentation and the TCS schedule. Schedules C and D, the traffic and pavement reports, the drawings and the alignment file are not checked; Schedule A is read only for the project limits.",
+    "Reads Schedule A, Schedule B, the main report, the cost workbook, the presentation and the TCS schedule. Schedules C and D, the traffic and pavement reports, the drawings and the alignment file are not checked. From Schedule A only the existing bridges and culverts are read.",
     "Service roads, drains, retaining walls, bus bays and toll facilities are not reconciled item by item.",
     "Rupee figures are indicative: they scale the workbook's own amount for a structure and ignore substructure, approaches and walls.",
     "The order of authority between documents is an assumption and should be confirmed by the Authority.",

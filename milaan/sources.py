@@ -4,7 +4,7 @@ from .core import Fact, Src, CH, SPAN, SPANCHAIN, parse_spans, span_total
 
 ROW = re.compile(r"^\s*(\d{1,3})\.?\s+" + CH + r"\s+(.*)$")
 TCSROW = re.compile(r"^\s*(\d{1,3})\s+" + CH + r"\s+" + CH + r"\s+(\d+)\s+(TCS\s*-?\s*\w+)")
-SB, MR, CE, PPT, TS = "Schedule B", "Main Report", "Cost Estimate", "PATSC Presentation", "TCS Schedule"
+SB, MR, CE, PPT, TS, SA = "Schedule B", "Main Report", "Cost Estimate", "PATSC Presentation", "TCS Schedule", "Schedule A"
 
 def _skew(rest):
     m = re.search(r"(\d{1,2})\s*[o°º](?!\w)", rest)
@@ -50,6 +50,7 @@ def _classify(title, ctx):
     """Heading title -> (kind, proposal). ctx carries the proposal set by an enclosing bridge heading."""
     t = title.lower().replace("-", "").replace("re constructed", "reconstructed")
     prop = "reconstruction" if "reconstruct" in t else ("new" if re.search(r"\bnew\b|additional|construction", t) else "")
+    if "reconstruct" in t and re.search(r"\bnew\b", t) and "as new" not in t: prop = ""      # 'New / Reconstruction of ...': stated row by row
     if "widening" in t or "retained" in t or "crossroad" in t or "cross road" in t: return None, ""
     if "syphon" in t: return "BOXC", prop or "reconstruction"
     if "underpass" in t:
@@ -186,6 +187,7 @@ def main_report(pages):
                         c = [0 if t == "-" else int(t) for t in toks[-5:]]
                         out.append(Fact("COUNT", None, Src(MR, p, l, ln.strip(), ctx), attrs={"of": lab, "n": c[2] + c[3], "pop": "reconstruction + new",
                                         "cols": {"retain": c[0], "widening": c[1], "reconstruction": c[2], "new": c[3], "total": c[4]}}))
+    out += existing_counts(MR, [(p, l, ln, "Key features (existing)") for p, l, ln in pl if "...." not in ln])
     # cost table (chapter 10): pair each sub-estimate with the nearest amount
     subs, amts = [], []
     for i, (p, l, ln) in enumerate(pl):
@@ -217,6 +219,43 @@ def _sheet(wb, *keys, exact=None):
         if exact and t == exact: return ws
         if not exact and all(k in t for k in keys): return ws
     return None
+
+EXIST_RX = re.compile(r"(Major Bridges?|Minor Bridges?|Box Culverts?|Pipe Culverts?)\s*=\s*(\d+)\s*Nos", re.I)
+EXIST_KIND = {"major bridge": "MJB", "minor bridge": "MNB", "box culvert": "BOXC", "pipe culvert": "PIPEC"}
+
+def existing_counts(doc, rows):
+    """'Major Bridges = 01 Nos.' statements about the existing road. rows: (page, line, text, where)."""
+    out = []
+    for p, l, ln, where in rows:
+        for m in EXIST_RX.finditer(ln):
+            k = EXIST_KIND[m.group(1).lower().rstrip("s")]
+            out.append(Fact("EXCOUNT", None, Src(doc, p, l, ln.strip()[:200], where), attrs={"of": k, "n": int(m.group(2)), "incl_syphon": k == "PIPEC" and "syphon" in ln.lower()}))
+    return out
+
+def schedule_a(pages):
+    """Schedule A (the Site): existing bridges and culverts row by row, and its own 'total number of structures' summary."""
+    out, cur, where = [], None, ""
+    for p, l, ln in pages:
+        h = _heading(ln)
+        if h and h[2] and h[0]:                      # numbered sections only: '(a) No. of ...' and 'S. No.' are table lines here
+            t = h[2].lower()
+            cur = "MJB" if t.startswith("major bridge") else "MNB" if t.startswith("minor bridge") else "CULV" if t.startswith("culvert") else "SUM" if t.startswith("total number of structures") else None
+            where = "section " + (h[0] or h[1]) + " " + h[2][:40]; continue
+        if cur == "SUM":
+            m = re.match(r"^\s*\(([a-z])\)\s+No\.? of (.+?)\s{2,}(\d+|-)\s*$", ln)
+            if m:
+                name = m.group(2).lower()
+                k = "MJB" if "major bridge" in name else "MNB" if "minor bridge" in name else "BOXC" if "box culvert" in name else "PIPEC" if "pipe culvert" in name else "SYPHON" if "syphon" in name else None
+                if k: out.append(Fact("EXSUM", None, Src(SA, p, l, ln.strip(), where), attrs={"of": k, "n": 0 if m.group(3) == "-" else int(m.group(3))}))
+            continue
+        if cur in ("MJB", "MNB", "CULV"):
+            m = re.match(r"^\s*(\d{1,3})\s+(.*)$", ln); chs = re.findall(CH, ln)
+            if not m or len(chs) != 1: continue
+            k = cur
+            if cur == "CULV":
+                low = ln.lower(); k = "BOXC" if "box" in low else "PIPEC" if "pipe" in low else "SLABC" if "slab" in low else "CULV"
+            out.append(Fact("EXIST", int(chs[0][0]) * 1000 + int(chs[0][1]), Src(SA, p, l, ln.strip(), where), attrs={"of": k, "sr": int(m.group(1)), "syphon": "syphon" in ln.lower(), "spans": parse_spans(ln)}))
+    return out
 
 def cost_xlsx(path):
     out = []
@@ -340,6 +379,7 @@ def pptx_facts(path):
                          "viaduct": heading == "Viaducts"}
                     if cvc is not None and re.fullmatch(r"\d+(\.\d+)?", r[cvc] or ""): a["cmp"] = {"vertical clearance (m)": float(r[cvc])}
                     out.append(Fact(kind, int(m.group(1)) * 1000 + int(m.group(2)), Src(PPT, si, ri, txt, heading or "table"), attrs=a))
+                if "(existing)" in txt.lower(): out += existing_counts(PPT, [(si, ri, txt, "Existing features")])
                 # counts
                 if len(r) >= 3 and "description" in " ".join(hdr):
                     desc = r[1]; feat = " ".join(r[2:])

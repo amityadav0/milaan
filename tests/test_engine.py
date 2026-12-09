@@ -205,3 +205,23 @@ def test_within_document_checks():
     got = sorted((f.severity, f.title.split(":")[1].strip()[:40]) for f in fs)
     assert len(fs) == 3 and sum("no grade-separated structure" in f.title for f in fs) == 1
     assert any("2.5 m vertical clearance" in f.title and f.severity == "Major" for f in fs) and any(f.severity == "Minor" and "226+070" in f.title for f in fs)
+
+from milaan.sources import SA
+def X(kind, of, n=None, doc=SA, where="t", **a):
+    return Fact(kind, None, Src(doc, 1, 1, f"{kind} {of} {n}", where), attrs={"of": of, **({"n": n} if n is not None else {}), **a})
+
+def test_existing_inventory_and_accounting():
+    cols = lambda of, r, w, rc, nw: Fact("COUNT", None, Src(MR, 3, 1, of, "Table 6-8"), attrs={"of": of, "n": rc + nw, "cols": {"retain": r, "widening": w, "reconstruction": rc, "new": nw, "total": r + w + rc + nw}})
+    s = {SA: [X("EXIST", "MNB") for _ in range(21)] + [X("EXSUM", "MNB", 20), X("EXSUM", "MJB", 1), X("EXIST", "MJB")],
+         MR: [X("EXCOUNT", "MNB", 21, MR), X("EXCOUNT", "MJB", 1, MR), X("EXCOUNT", "BOXC", 21, MR), X("EXCOUNT", "PIPEC", 71, MR),
+              cols("MNB", 4, 0, 19, 7), cols("MJB", 1, 0, 0, 5), cols("BOXC", 1, 0, 57, 37), cols("PIPEC", 0, 0, 0, 22)],
+         SB: [F("BOXC", 300000 + i * 100, SB, proposal="reconstruction") for i in range(58)] + [F("BOXC", 320000 + i * 100, SB, proposal="new") for i in range(36)]}
+    passed = []
+    fs = E.existing_checks(s, {}, passed)
+    got = {f.key: f for f in fs}
+    assert set(got) == {"EXIST@MNB", "EXACC@MNB", "EXACC@CULV", "SPLIT@BOXC"}
+    assert sorted(set(got["EXIST@MNB"].values.values())) == [20, 21]            # Schedule A's summary against its own rows and the report
+    assert got["EXACC@MNB"].values["existing"] == 21 and "treats 23" in got["EXACC@MNB"].title
+    assert got["EXACC@CULV"].values == {"existing culverts": 92, "treated": 58, "difference": 34}
+    assert got["SPLIT@BOXC"].severity == "Minor" and any(p.startswith("Existing major bridges: all 1") for p in passed)
+    assert E.existing_checks({}, {}, []) == []

@@ -105,7 +105,7 @@ if((D.passed||[]).length)$('#agree').innerHTML=D.passed.map(p=>'<li>'+esc(p)+'</
 if(D.closed){const n=x=>F.filter(f=>f.status===x).length;$('#sinceP').style.display='';$('#sinceL').textContent=D.closed.length+' observation'+(D.closed.length===1?'':'s')+' from the last review closed, '+n('still open')+' still open, '+n('new')+' new in this revision.';
 $('#closedT').innerHTML='<tr><th>Earlier ID</th><th>Severity</th><th>Observation</th><th>Decision then</th></tr>'+D.closed.map(c=>'<tr><td>'+esc(c.id)+'</td><td>'+esc(c.sev)+'</td><td>'+esc(c.title)+'</td><td>'+esc(c.decision)+'</td></tr>').join('')}
 // strip chart
-(function(){const docs=M.docs;if(!D.entities.length||!M.hi){$('#strip').innerHTML='<div class="empty">No structures were read, so there is nothing to plot.</div>';return}
+(function(){const docs=M.docs.filter(d=>D.entities.some(e=>e.docs[d]));if(!D.entities.length||!M.hi){$('#strip').innerHTML='<div class="empty">No structures were read, so there is nothing to plot.</div>';return}
 const W=1100,L=150,R=20,H=26*docs.length+34,lo=M.lo,hi=M.hi,x=c=>L+(Math.min(Math.max(c,lo),hi)-lo)/(hi-lo)*(W-L-R);
 const col={Critical:'var(--crit)',Major:'var(--maj)',Minor:'var(--min)',Advisory:'var(--adv)'};let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:760px" role="img" aria-label="Structures by document along the chainage">';
 for(let k=Math.ceil(lo/5000)*5000;k<=hi;k+=5000){s+='<line class="lane" x1="'+x(k)+'" y1="8" x2="'+x(k)+'" y2="'+(H-22)+'"/><text x="'+x(k)+'" y="'+(H-8)+'" text-anchor="middle">'+(k/1000)+' km</text>'}
@@ -144,7 +144,7 @@ $('#print').onclick=()=>{document.querySelectorAll('#list details').forEach(d=>d
 $('#csv').onclick=()=>{const q=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';const rows=[['ID','Severity','Check','Chainage','Observation','Impact (Rs)','Officer decision','Officer remarks']].concat(F.map(f=>[f.id,f.sev,D.checks[f.check]||f.check,f.ch?chs(f.ch):'',f.title,f.impact?Math.round(f.impact):'',(rev[f.id]||{}).status||'',(rev[f.id]||{}).note||'']));
 const a=el('a');a.href=URL.createObjectURL(new Blob(['﻿'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download='milaan-decisions.csv';a.click()};
 // structure register
-(function(){const docs=M.docs,byKey={};F.forEach(f=>{if(f.key&&!byKey[f.key])byKey[f.key]=f.id});let rs={k:'',d:false};
+(function(){const docs=M.docs.filter(d=>D.entities.some(e=>e.docs[d])),byKey={};F.forEach(f=>{if(f.key&&!byKey[f.key])byKey[f.key]=f.id});let rs={k:'',d:false};
 $('#rk').innerHTML='<option value="">All structure types</option>'+[...new Set(D.entities.map(e=>e.kind))].map(k=>'<option value="'+k+'">'+esc(D.names[k])+' ('+D.entities.filter(e=>e.kind===k).length+')</option>').join('');
 function rdraw(){const rows=D.entities.filter(e=>(!rs.k||e.kind===rs.k)&&(!rs.d||e.sev));$('#rcount').textContent=rows.length+' of '+D.entities.length+' structures';
 let h='<tr><th>Structure</th>'+docs.map(d=>'<th>'+esc(d)+'</th>').join('')+'<th>Observation</th></tr>';

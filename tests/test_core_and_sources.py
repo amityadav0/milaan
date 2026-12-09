@@ -205,3 +205,33 @@ def test_cost_workbook_is_read_by_headers_not_by_sheet_names_or_column_positions
     assert [x.attrs["item"] for x in by["HARDCODED"]] == ["4"] and by["HARDCODED"][0].attrs["amount"] == 150000000
     assert [(x.attrs["item"], x.attrs["amount"]) for x in by["COST"]] == [("4", 150000000.0), ("TOTAL", 150000153.0)]      # one total line only
     assert by["LANE"][0].attrs == {"tcs": "TCS-1", "total": 19325.0, "structure": 293.5} and by["WBMETA"][0].attrs["hidden"] == ["old"]
+
+def test_schedule_a_existing_inventory():
+    f = S.schedule_a(P("""
+      4. Major Bridges
+              The Site includes the following Major Bridges:
+       S.                 Existing                                      No. of Spans
+        1      Riverx     362+840     Well                   Cantilever 1 x 32.918 +                       7.5
+      8. Minor Bridges
+                1           319+650                                       4 x 7.15                   14.00
+                2           321+260                                       2 x 6.40                   14.26
+      9. Culverts
+           1          318+990            Pipe Culvert            1           0.9
+           2          320+450            Box Culvert             1            5
+           3          321+660            Pipe Culvert            1           0.9                 Canal Syphon
+       10. Total number of structures
+                   (a)     No. of Major Bridges                                        01
+                   (d)     No. of Minor Bridges                                        03
+                   (f)     No. of Box Culverts                                         01
+                   (g)     No. of Pipe Culverts                                        01
+                   (i)     No. of Canal Syphon                                         01
+       11. Bus bays and Truck Lay bye
+           4          399+990            Pipe Culvert            1           0.9
+"""))
+    rows = [(x.attrs["of"], x.ch) for x in f if x.kind == "EXIST"]
+    assert rows == [("MJB", 362840), ("MNB", 319650), ("MNB", 321260), ("PIPEC", 318990), ("BOXC", 320450), ("PIPEC", 321660)]
+    assert {x.attrs["of"]: x.attrs["n"] for x in f if x.kind == "EXSUM"} == {"MJB": 1, "MNB": 3, "BOXC": 1, "PIPEC": 1, "SYPHON": 1}
+
+def test_existing_counts_in_report_text():
+    f = S.existing_counts("Main Report", [(1, 1, "1.Major Bridges = 01 Nos.", "t"), (1, 2, "7. Pipe Culvert = 71 Nos. (including 02 Canal Syphon)", "t")])
+    assert [(x.attrs["of"], x.attrs["n"]) for x in f] == [("MJB", 1), ("PIPEC", 71)]

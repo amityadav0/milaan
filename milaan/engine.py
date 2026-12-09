@@ -2,7 +2,7 @@
 import math, statistics, re
 from collections import defaultdict
 from .core import Finding, ch_s, span_sig, span_total, span_str, inr
-from .sources import SB, MR, CE, PPT, TS
+from .sources import SB, MR, CE, PPT, TS, SA
 
 NAMES = {"VUP": "Vehicular Underpass", "LVUP": "Light Vehicular Underpass", "PUP": "Pedestrian/Cattle Underpass", "MNB": "Minor Bridge",
          "MJB": "Major Bridge", "FLY": "Flyover", "FOB": "Foot Over Bridge", "BOXC": "Box Culvert", "PIPEC": "Pipe Culvert", "VIADUCT": "Viaduct",
@@ -309,6 +309,66 @@ def internal_checks(sources):
                         "Internal consistency of the document; the document's own prevailing value is the reference, no code clause is cited.", None, "", f"{kind}@{f.ch}", f.ch))
     return out
 
+def existing_checks(sources, complete, passed):
+    """The existing road: do the documents agree on what is there, and is every existing structure given a treatment?"""
+    out = []
+    EX = {"MJB": "major bridges", "MNB": "minor bridges", "BOXC": "box culverts", "PIPEC": "pipe culverts (including canal syphons)"}
+    st = defaultdict(list)                       # kind -> [(label, n, src)]
+    sa = sources.get(SA, [])
+    summ = {f.attrs["of"]: f for f in sa if f.kind == "EXSUM"}
+    for k in EX:
+        rows = [f for f in sa if f.kind == "EXIST" and f.attrs["of"] == k]
+        if rows: st[k].append((f"{SA}, rows listed", len(rows), rows[0].src))
+        if k in summ:
+            n = summ[k].attrs["n"] + (summ["SYPHON"].attrs["n"] if k == "PIPEC" and "SYPHON" in summ else 0)
+            st[k].append((f"{SA}, its own summary" + (" (pipe culverts + canal syphons)" if k == "PIPEC" and "SYPHON" in summ else ""), n, summ[k].src))
+    for d, fs in sources.items():
+        for f in fs:
+            if f.kind == "EXCOUNT": st[f.attrs["of"]].append((f"{d}, {f.src.where}", f.attrs["n"], f.src))
+    for k, rows in st.items():
+        vals = sorted({n for _, n, _ in rows})
+        if len(vals) > 1:
+            out.append(Finding("EXIST-COUNT", "Major", f"Existing {EX[k]}: documents state {', '.join(map(str, vals))}",
+                "; ".join(f"{lab}: {n}" for lab, n, _ in rows) + ". Schedule A defines the Site handed over, so its table and summary must agree with each other and with the report.",
+                [s for _, _, s in rows], {lab: n for lab, n, _ in rows}, "Reconcile the existing-structure inventory; correct Schedule A's summary or its table.", CONS, None, "", f"EXIST@{k}"))
+        elif len(rows) > 1: passed.append(f"Existing {EX[k]}: {vals[0]} in every statement ({len(rows)} statements).")
+    cols = {f.attrs["of"]: f for f in sources.get(MR, []) if f.kind == "COUNT" and f.attrs.get("cols")}
+    def existing(k):                              # the report's own figure first: like with like
+        r = [x for x in st.get(k, []) if x[0].startswith(MR)] or st.get(k, [])
+        return r[0] if r else None
+    for k in ("MJB", "MNB"):
+        if k in cols and existing(k):
+            c = cols[k].attrs["cols"]; acc = c["retain"] + c["widening"] + c["reconstruction"]; lab, n, src = existing(k)
+            if acc != n:
+                out.append(Finding("EXIST-ACCOUNT", "Major", f"Existing {EX[k]}: {n} exist, but the improvement table treats {acc}",
+                    f"{lab}: {n}. {cols[k].src.ref()} gives {c['retain']} retained, {c['widening']} widened and {c['reconstruction']} reconstructed, which is {acc}. "
+                    "Every existing structure should have exactly one treatment.", [src, cols[k].src], {"existing": n, "retained": c["retain"], "widened": c["widening"], "reconstructed": c["reconstruction"]},
+                    "List each existing structure with its treatment (retain, widen, reconstruct or abandon) and make the totals agree.", CONS, None, "", f"EXACC@{k}"))
+            else: passed.append(f"Existing {EX[k]}: all {n} are given a treatment in the report's improvement table.")
+    if "BOXC" in cols and existing("BOXC") and existing("PIPEC"):
+        acc = sum(cols[k].attrs["cols"][x] for k in ("BOXC", "PIPEC") if k in cols for x in ("retain", "widening", "reconstruction")); n = existing("BOXC")[1] + existing("PIPEC")[1]
+        if acc != n:
+            out.append(Finding("EXIST-ACCOUNT", "Major", f"Existing culverts: {n} exist, but the improvement table treats {acc}",
+                f"The report states {existing('BOXC')[1]} box and {existing('PIPEC')[1]} pipe culverts on the existing road. Its improvement table retains, widens or reconstructs {acc} culverts in all. "
+                f"The other {abs(n - acc)} have no stated treatment; they may lie on bypassed or realigned stretches, but the DPR does not say so.",
+                [existing("BOXC")[2], cols["BOXC"].src], {"existing culverts": n, "treated": acc, "difference": n - acc},
+                "State the treatment of every existing culvert, including those abandoned on bypassed stretches.", CONS, None, "", "EXACC@CULV"))
+    sbf = sources.get(SB, [])
+    for k in ("MNB", "MJB", "BOXC", "PIPEC"):       # the report's new / reconstruction split against Schedule B's tables
+        if k not in cols or not complete.get((SB, k), True): continue
+        c = cols[k].attrs["cols"]; it = [f for f in sbf if f.kind == k]
+        if not it: continue
+        got = {"reconstruction": sum(1 for f in it if f.attrs.get("proposal") == "reconstruction"), "new": sum(1 for f in it if f.attrs.get("proposal") == "new")}
+        if got["reconstruction"] + got["new"] != len(it): continue
+        if (got["reconstruction"], got["new"]) != (c["reconstruction"], c["new"]):
+            out.append(Finding("COUNT-SPLIT", "Minor" if got["reconstruction"] + got["new"] == c["reconstruction"] + c["new"] else "Major",
+                f"{NAMES[k]}: report has {c['reconstruction']} reconstructed and {c['new']} new; Schedule B lists {got['reconstruction']} and {got['new']}",
+                f"{cols[k].src.ref()}: reconstruction {c['reconstruction']}, new construction {c['new']}. Schedule B's tables: reconstruction {got['reconstruction']}, new {got['new']}."
+                + (" The totals agree; the split does not." if got["reconstruction"] + got["new"] == c["reconstruction"] + c["new"] else ""),
+                [cols[k].src, it[0].src], {MR: f"{c['reconstruction']} reconstruction + {c['new']} new", SB: f"{got['reconstruction']} reconstruction + {got['new']} new"},
+                "Classify each structure the same way in both documents.", CONS, None, "", f"SPLIT@{k}"))
+    return out
+
 def misc_checks(sources, t_sb, limits):
     out = []
     lo, hi = limits
@@ -406,7 +466,7 @@ def run_checks(sources, t_sb, t_ts, limits):
     ents = build_entities({d: [f for f in fs if f.kind in STRUCT] for d, fs in sources.items()})
     comp, ok = completeness(sources)
     passed = []
-    F = entity_checks(ents, sources, ok) + count_checks(sources, ok) + cost_checks(sources) + tcs_checks(t_sb, t_ts, ents) + tcs_quantity(sources, t_sb, passed) + internal_checks(sources) + misc_checks(sources, t_sb, limits)
+    F = entity_checks(ents, sources, ok) + count_checks(sources, ok) + cost_checks(sources) + tcs_checks(t_sb, t_ts, ents) + tcs_quantity(sources, t_sb, passed) + internal_checks(sources) + existing_checks(sources, ok, passed) + misc_checks(sources, t_sb, limits)
     F = group_class(F)
     for c in comp:
         if c["missing_sr"]:

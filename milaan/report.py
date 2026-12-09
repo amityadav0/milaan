@@ -9,7 +9,7 @@ from .engine import NAMES, STRUCT
 CHECKS = {"XDOC-SPAN": "Span / length mismatch", "XDOC-ARRANGEMENT": "Span arrangement", "XDOC-MISSING": "Structure missing", "XDOC-CHAINAGE": "Chainage drift",
           "XDOC-SKEW": "Skew angle", "XDOC-CLASS": "Classification", "COUNT": "Count contradiction", "COST-CHAIN": "Cost transcription", "TCS-ARITH": "TCS arithmetic",
           "TCS-CONT": "TCS continuity", "TCS-XDOC": "TCS schedule mismatch", "PLACE": "Placement logic", "LEFTOVER": "Leftover content", "HIDDEN": "Hidden sheets",
-          "HARDCODED": "Typed-in amount", "XDOC-ATTR": "Detail differs", "INTERNAL": "Within one document", "DUPLICATE": "Listed twice", "UNREAD": "Table numbering", "TCS-QTY": "Cross-section quantity", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
+          "HARDCODED": "Typed-in amount", "XDOC-ATTR": "Detail differs", "INTERNAL": "Within one document", "DUPLICATE": "Listed twice", "UNREAD": "Table numbering", "EXIST-COUNT": "Existing inventory", "EXIST-ACCOUNT": "Existing structures unaccounted", "COUNT-SPLIT": "New / reconstruction split", "TCS-QTY": "Cross-section quantity", "LENGTH": "Length statement", "ARITH": "Arithmetic", "CONVENTION": "Explained difference"}
 SEV_FILL = {"Critical": "F8D7D3", "Major": "FBE3C8", "Minor": "D6E4FB", "Advisory": "E6E8EB"}
 
 def _exposure(F):
@@ -93,7 +93,7 @@ def _xlsx(data, path):
         for c in data["closed"]: ws.append([c["id"], c["sev"], CHECKS.get(c["check"], c["check"]), c["title"], c["decision"]])
         for col, w in zip("ABCDE", [10, 10, 22, 90, 22]): ws.column_dimensions[col].width = w
     ws = wb.create_sheet("Structure register")
-    docs = meta["docs"]
+    docs = [d for d in meta["docs"] if any(d in r["docs"] for r in data["entities"])]
     ws.append(["Structure", "Design chainage"] + [f"{d}: chainage" for d in docs] + [f"{d}: span" for d in docs] + ["Absent from", "Worst observation"]); hdr(ws, 1)
     for r in data["entities"]:
         ws.append([NAMES[r["kind"]], ch_s(r["ch"])] + [ch_s(r["docs"][d]["ch"]) if d in r["docs"] else "" for d in docs] + [r["docs"][d]["span"] if d in r["docs"] else "" for d in docs]
