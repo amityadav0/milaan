@@ -2,101 +2,155 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Milaan: DPR consistency review</title>
 <style>
-:root{--bg:#f6f5f1;--card:#fff;--ink:#1c1d1f;--mute:#5d6168;--line:#dedcd5;--acc:#0b5d5a;--crit:#b42318;--maj:#b54708;--min:#175cd3;--adv:#59606b;--hl:#fff4c2}
-@media (prefers-color-scheme:dark){:root{--bg:#15171a;--card:#1d2024;--ink:#e9e7e2;--mute:#a2a7b0;--line:#30343a;--acc:#58c4bd;--crit:#ff8a7a;--maj:#f5a45b;--min:#7fb0ff;--adv:#a5adba;--hl:#4a4320}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Source Sans 3","Segoe UI",system-ui,sans-serif}
-header{padding:28px 32px 18px;border-bottom:1px solid var(--line)}
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1c1d1f;--mute:#5d6168;--line:#dedcd5;--acc:#0b5d5a;--crit:#b42318;--maj:#b54708;--min:#175cd3;--adv:#59606b;--hl:#fff4c2;--ok:#1a7f4b}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--card:#1d2024;--ink:#e9e7e2;--mute:#a2a7b0;--line:#30343a;--acc:#58c4bd;--crit:#ff8a7a;--maj:#f5a45b;--min:#7fb0ff;--adv:#a5adba;--hl:#4a4320;--ok:#6fd39d}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Source Sans 3","Segoe UI",system-ui,sans-serif}
+header{padding:26px 0 16px;border-bottom:1px solid var(--line);background:var(--card)}
 h1{font:600 26px/1.2 Georgia,"Times New Roman",serif;margin:0 0 4px;letter-spacing:-.01em}
-.sub{color:var(--mute);font-size:14px}.wrap{max-width:1180px;margin:0 auto;padding:0 32px 60px}
-.note{margin:14px 0 0;padding:9px 12px;border-left:3px solid var(--acc);background:var(--card);font-size:13.5px;color:var(--mute)}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:22px 0}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px}.kpi b{display:block;font:600 24px/1.1 Georgia,serif;font-variant-numeric:tabular-nums}.kpi span{font-size:12.5px;color:var(--mute)}
-h2{font:600 17px/1.3 Georgia,serif;margin:30px 0 10px}
+.sub{color:var(--mute);font-size:14px}.wrap{max-width:1180px;margin:0 auto;padding:0 32px}main.wrap{padding-bottom:60px}
+nav{display:flex;gap:18px;margin-top:14px;font-size:13.5px;flex-wrap:wrap}nav a{color:var(--acc);text-decoration:none}nav a:hover{text-decoration:underline}
+.note{margin:14px 0 0;padding:9px 12px;border-left:3px solid var(--acc);background:var(--bg);font-size:13.5px;color:var(--mute)}
+.warn{border-left-color:var(--maj)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:22px 0 6px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px}.kpi b{display:block;font:600 23px/1.15 Georgia,serif;font-variant-numeric:tabular-nums}.kpi span{font-size:12.5px;color:var(--mute)}
+h2{font:600 18px/1.3 Georgia,serif;margin:34px 0 10px;scroll-margin-top:12px}
+.two{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}@media(max-width:900px){.two{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px}.panel h3{font:600 13px/1.3 inherit;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:0 0 8px}
+ol.first{margin:0;padding-left:20px}ol.first li{margin:7px 0}ol.first a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}ol.first a:hover{border-color:var(--acc)}
+.tag{display:inline-block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-right:6px}
+.Critical.tag,.Critical .sev{color:var(--crit)}.Major.tag,.Major .sev{color:var(--maj)}.Minor.tag,.Minor .sev{color:var(--min)}.Advisory.tag,.Advisory .sev{color:var(--adv)}
 .strip{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px;overflow-x:auto}
-svg text{fill:var(--mute);font-size:11px}.lane{stroke:var(--line)}.dot{cursor:pointer}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+svg text{fill:var(--mute);font-size:11px}.lane{stroke:var(--line)}.dot{cursor:pointer}.dot:hover{stroke:var(--ink)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mute);margin-top:6px}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:baseline}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
 .chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.chip:focus-visible,select:focus-visible,input:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 select,input[type=search],textarea{font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
 input[type=search]{flex:1;min-width:180px}button.act{font:inherit;font-size:13px;border:1px solid var(--acc);color:var(--acc);background:transparent;border-radius:6px;padding:6px 12px;cursor:pointer}
-.f{background:var(--card);border:1px solid var(--line);border-left-width:4px;border-radius:6px;margin:10px 0}
+.count{font-size:13px;color:var(--mute);margin-left:auto}
+.f{background:var(--card);border:1px solid var(--line);border-left-width:4px;border-radius:6px;margin:10px 0;scroll-margin-top:12px}
 .f.Critical{border-left-color:var(--crit)}.f.Major{border-left-color:var(--maj)}.f.Minor{border-left-color:var(--min)}.f.Advisory{border-left-color:var(--adv)}
-.f summary{list-style:none;cursor:pointer;padding:12px 14px;display:grid;grid-template-columns:56px 84px 1fr auto;gap:10px;align-items:baseline}
+.f.done{opacity:.72}.f summary{list-style:none;cursor:pointer;padding:12px 14px;display:grid;grid-template-columns:52px 80px 1fr auto;gap:10px;align-items:baseline}
 .f summary::-webkit-details-marker{display:none}.id{font:12.5px ui-monospace,Menlo,monospace;color:var(--mute)}
-.sev{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}.Critical .sev{color:var(--crit)}.Major .sev{color:var(--maj)}.Minor .sev{color:var(--min)}.Advisory .sev{color:var(--adv)}
-.t{font-weight:600}.t small{display:block;font-weight:400;color:var(--mute);font-size:12.5px}.imp{font-variant-numeric:tabular-nums;font-size:13px;color:var(--mute);white-space:nowrap}
-.body{padding:2px 14px 14px 164px;font-size:14px}.body p{margin:6px 0}
+.sev{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.t{font-weight:600}.t small{display:block;font-weight:400;color:var(--mute);font-size:12.5px}.t small b{color:var(--ok);font-weight:600}
+.imp{font-variant-numeric:tabular-nums;font-size:13px;color:var(--mute);white-space:nowrap}
+.body{padding:2px 14px 14px 156px;font-size:14px}.body p{margin:6px 0}
 table.v{border-collapse:collapse;margin:8px 0;font-size:13.5px}table.v td{border:1px solid var(--line);padding:4px 10px;vertical-align:top}table.v td:first-child{color:var(--mute)}
 .lab{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin-top:12px}
 .ev{margin:8px 0;border:1px solid var(--line);border-radius:4px;overflow:hidden}.ev .r{font-size:12.5px;padding:5px 9px;background:var(--bg);color:var(--mute)}
-.ev img{display:block;width:100%;background:#fff}.ev pre{margin:0;padding:8px 9px;font:12.5px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;background:var(--hl)}
+.ev img{display:block;width:100%;background:#fff}.ev .cells{display:flex;flex-wrap:wrap;gap:0;background:var(--hl);font:12.5px/1.45 ui-monospace,Menlo,monospace}
+.ev .cells span{padding:6px 10px;border-right:1px solid var(--line)}.ev pre{margin:0;padding:8px 9px;font:12.5px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;background:var(--hl)}
 .rev{display:flex;gap:8px;margin-top:12px;align-items:flex-start}.rev textarea{flex:1;min-height:34px;resize:vertical}
-table.m{border-collapse:collapse;font-size:13.5px;width:100%}table.m th,table.m td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left}table.m th{color:var(--mute);font-weight:600}
-.empty{padding:22px;text-align:center;color:var(--mute)}
-@media(max-width:760px){.f summary{grid-template-columns:50px 1fr}.imp{grid-column:2}.body{padding-left:14px}.wrap,header{padding-left:16px;padding-right:16px}}
+table.m{border-collapse:collapse;font-size:13.5px;width:100%}table.m th,table.m td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}table.m th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--card)}
+table.m td.diff{background:var(--hl)}table.m td.abs{color:var(--crit);font-style:italic}table.m tr.hit{cursor:pointer}table.m tr.hit:hover td{background:var(--bg)}
+.scroll{max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.empty{padding:22px;text-align:center;color:var(--mute)}details.sec>summary{cursor:pointer;color:var(--acc);font-size:14px;margin:8px 0}
+@media(max-width:760px){.f summary{grid-template-columns:50px 1fr}.imp{grid-column:2}.body{padding-left:14px}.wrap{padding-left:16px;padding-right:16px}}
+@media print{header nav,.bar,.rev select,#csv,#expand,.strip .legend+div{display:none!important}body{background:#fff}.f{break-inside:avoid}.scroll{max-height:none;overflow:visible}.rev textarea{border:0}details.f>.body{display:block}}
 </style></head><body>
-<header><div class="wrap" style="padding-bottom:0"><h1>Milaan: DPR consistency review</h1><div class="sub" id="proj"></div>
-<div class="note">Every observation below is machine-generated from the documents cited beside it and is marked for review by the concerned officer. Nothing here is a final determination.</div></div></header>
-<div class="wrap">
+<header><div class="wrap"><h1>Milaan: DPR consistency review</h1><div class="sub" id="proj"></div>
+<div class="note">Every observation below is machine-generated from the documents cited beside it and is marked for review by the concerned officer. Nothing here is a final determination.</div>
+<div id="notes"></div>
+<nav><a href="#summary">Summary</a><a href="#chainage">Along the chainage</a><a href="#obs">Observations</a><a href="#register">Structure register</a><a href="#method">Method and accuracy</a><a href="#limits">Limits</a></nav></div></header>
+<main class="wrap">
+<h2 id="summary">Summary</h2>
+<p id="lead"></p>
 <div class="kpis" id="kpis"></div>
-<h2>Structures along the chainage, by document</h2>
-<div class="strip"><div id="strip"></div><div class="sub" style="margin-top:4px">Each row is one document. A mark is a structure at its stated design chainage. Coloured marks carry an observation; select one to filter the list.</div></div>
-<h2>Observations</h2>
+<div class="two"><div class="panel"><h3>Where to look first</h3><ol class="first" id="first"></ol></div>
+<div class="panel"><h3>Documents read</h3><table class="m" id="docs"></table></div></div>
+<h2 id="chainage">Structures along the chainage, by document</h2>
+<div class="strip"><div id="strip"></div><div class="legend" id="legend"></div><div class="sub" style="margin-top:4px">Each row is one document; each mark is a structure at the design chainage that document states. Select a coloured mark to see its observations.</div></div>
+<h2 id="obs">Observations</h2>
 <div class="bar" id="sevbar"></div>
-<div class="bar"><select id="chk" aria-label="Type of check"></select><input type="search" id="q" placeholder="Search chainage, structure, document" aria-label="Search"><button class="chip" id="clr">Clear filters</button><button class="act" id="csv">Export review (CSV)</button></div>
+<div class="bar"><select id="chk" aria-label="Type of check"></select><select id="sort" aria-label="Order"><option value="sev">Order: severity, then impact</option><option value="ch">Order: along the chainage</option><option value="type">Order: type of check</option></select>
+<input type="search" id="q" placeholder="Search chainage, structure, document" aria-label="Search"><button class="chip" id="open" aria-pressed="false">Undecided only</button><button class="chip" id="clr">Clear filters</button></div>
+<div class="bar"><button class="act" id="expand">Expand all</button><button class="act" id="csv">Export decisions (CSV)</button><button class="act" id="print">Print or save as PDF</button><span class="count" id="count"></span></div>
 <div id="list"></div>
-<h2>How this was produced</h2>
-<p class="sub" id="method"></p>
-<table class="m" id="comp"></table>
-<h2>Measured performance</h2>
+<h2 id="register">Structure register</h2>
+<p class="sub">Every structure the documents list, matched across documents. Highlighted cells differ from the first document that lists the structure. Select a row with an observation to jump to it.</p>
+<div class="bar"><select id="rk" aria-label="Structure type"></select><button class="chip" id="rd" aria-pressed="false">Only rows with differences</button><span class="count" id="rcount"></span></div>
+<div class="scroll"><table class="m" id="reg"></table></div>
+<h2 id="method">Method and accuracy</h2>
+<p class="sub" id="methodp"></p>
+<details class="sec"><summary>Tables read, and rows captured against each table's own serial numbers</summary><table class="m" id="comp"></table></details>
 <p class="sub" id="bench"></p>
 <table class="m" id="benchT"></table>
-<h2>Limits</h2>
-<ul class="sub" id="limits"></ul>
-</div>
+<h2 id="limits">Limits</h2>
+<ul class="sub" id="limitsl"></ul>
+</main>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const D=JSON.parse(document.getElementById('data').textContent),$=s=>document.querySelector(s),el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const inr=x=>{x=Math.round(x);let s=String(Math.abs(x));if(s.length>3){let h=s.slice(0,-3),t=s.slice(-3),p=[];while(h.length>2){p.unshift(h.slice(-2));h=h.slice(0,-2)}if(h)p.unshift(h);s=p.concat(t).join(',')}return 'Rs '+s};
+const lakh=x=>x>=1e7?'Rs '+(x/1e7).toFixed(2)+' crore':'Rs '+(x/1e5).toFixed(1)+' lakh';
 const chs=m=>Math.floor(m/1000)+'+'+String(m%1000).padStart(3,'0');
-const SEV=['Critical','Major','Minor','Advisory'];let st={sev:new Set(SEV),chk:'',q:'',key:''};
-let rev={};const RK='milaan-review-'+D.meta.project;try{rev=JSON.parse(localStorage.getItem(RK)||'{}')}catch(e){}
+const SEV=['Critical','Major','Minor','Advisory'],F=D.findings,M=D.meta;
+let st={sev:new Set(SEV),chk:'',q:'',key:'',sort:'sev',open:false};
+let rev={};const RK='milaan-review-'+M.project;try{rev=JSON.parse(localStorage.getItem(RK)||'{}')}catch(e){}
 const save=()=>{try{localStorage.setItem(RK,JSON.stringify(rev))}catch(e){}};
-$('#proj').textContent=D.meta.project+' · design chainage '+chs(D.meta.lo)+' to '+chs(D.meta.hi)+' · generated '+D.meta.generated;
-const cnt=s=>D.findings.filter(f=>f.sev===s).length;
-[[D.findings.length,'observations'],[cnt('Critical'),'critical'],[cnt('Major'),'major'],[cnt('Minor')+cnt('Advisory'),'minor and advisory'],[D.entities.length,'structures matched across '+D.meta.docs.length+' documents'],[inr(D.meta.exposure),'indicative priced exposure, '+D.meta.priced+' items'],[D.bench?D.bench.detected+' / '+D.bench.trials:'n/a','seeded errors detected']].forEach(([b,s])=>{const k=el('div','kpi');k.innerHTML='<b>'+esc(b)+'</b><span>'+esc(s)+'</span>';$('#kpis').append(k)});
+const cnt=s=>F.filter(f=>f.sev===s).length,real=F.filter(f=>f.check!=='CONVENTION'),expl=F.length-real.length;
+$('#proj').textContent=M.project+(M.hi?' · design chainage '+chs(M.lo)+' to '+chs(M.hi):'')+' · generated '+M.generated;
+(M.notes||[]).forEach(n=>$('#notes').append(el('div','note warn',esc(n))));
+$('#lead').textContent=F.length?(M.docs.length+' documents were read and '+D.entities.length+' structures matched across them. They disagree in '+real.length+' places: '+cnt('Critical')+' critical, '+cnt('Major')+' major and '+(cnt('Minor')+cnt('Advisory')-expl)+' minor or advisory.'+(expl?' A further '+expl+' apparent difference'+(expl>1?'s were':' was')+' checked and found to be the same value stated on two conventions.':'')+(M.exposure?' Where the estimate allows a value to be put on a difference, the indicative total is '+lakh(M.exposure)+'.':'')):'No disagreement was found between the documents read.';
+[[real.length,'observations to review'],[cnt('Critical'),'critical'],[cnt('Major'),'major'],[D.entities.length,'structures matched'],[M.exposure?lakh(M.exposure):'none','indicative priced exposure'+(M.priced?', '+M.priced+' items':'')],[expl,'differences explained, not errors'],].concat(D.bench?[[D.bench.detected+' / '+D.bench.trials,'seeded errors detected']]:[]).forEach(([b,s])=>{const k=el('div','kpi');k.innerHTML='<b>'+esc(b)+'</b><span>'+esc(s)+'</span>';$('#kpis').append(k)});
+F.filter(f=>f.check!=='CONVENTION').slice(0,6).forEach(f=>{const li=el('li');li.innerHTML='<span class="tag '+f.sev+'">'+f.sev+'</span><a href="#'+f.id+'" data-go="'+f.id+'">'+esc(f.title)+'</a>'+(f.impact?' <span class="imp">'+inr(f.impact)+'</span>':'');$('#first').append(li)});
+if(!F.length)$('#first').append(el('li',null,'Nothing to review.'));
+$('#docs').innerHTML='<tr><th>Document</th><th>Structures read</th><th>Observations citing it</th></tr>'+M.docs.map(d=>{const v=M.per_doc[d];return '<tr><td>'+esc(d)+'<div class="sub" style="font-size:12px">'+esc(v.file)+'</div></td><td>'+v.structures+'</td><td>'+v.observations+'</td></tr>'}).join('');
 // strip chart
-(function(){const docs=D.meta.docs,W=1100,L=150,R=20,H=26*docs.length+34,lo=D.meta.lo,hi=D.meta.hi,x=c=>L+(c-lo)/(hi-lo)*(W-L-R);
-const worst={};D.findings.forEach(f=>{if(f.key){const i=SEV.indexOf(f.sev);if(worst[f.key]==null||i<worst[f.key])worst[f.key]=i}});
-const col=['var(--crit)','var(--maj)','var(--min)','var(--adv)'];let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:760px" role="img" aria-label="Structures by document along the chainage">';
+(function(){const docs=M.docs;if(!D.entities.length||!M.hi){$('#strip').innerHTML='<div class="empty">No structures were read, so there is nothing to plot.</div>';return}
+const W=1100,L=150,R=20,H=26*docs.length+34,lo=M.lo,hi=M.hi,x=c=>L+(Math.min(Math.max(c,lo),hi)-lo)/(hi-lo)*(W-L-R);
+const col={Critical:'var(--crit)',Major:'var(--maj)',Minor:'var(--min)',Advisory:'var(--adv)'};let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="min-width:760px" role="img" aria-label="Structures by document along the chainage">';
 for(let k=Math.ceil(lo/5000)*5000;k<=hi;k+=5000){s+='<line class="lane" x1="'+x(k)+'" y1="8" x2="'+x(k)+'" y2="'+(H-22)+'"/><text x="'+x(k)+'" y="'+(H-8)+'" text-anchor="middle">'+(k/1000)+' km</text>'}
 docs.forEach((d,i)=>{const y=20+i*26;s+='<text x="0" y="'+(y+4)+'">'+esc(d)+'</text><line class="lane" x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'"/>';
-D.entities.forEach(e=>{if(e.docs[d]==null)return;const w=worst[e.key],c=w==null?'var(--line)':col[w];s+='<circle class="dot" data-k="'+esc(e.key)+'" cx="'+x(e.docs[d])+'" cy="'+y+'" r="'+(w==null?3:4.5)+'" fill="'+c+'" stroke="var(--card)"><title>'+esc(D.names[e.kind]+' '+chs(e.docs[d])+' ('+d+')')+'</title></circle>'})});
-$('#strip').innerHTML=s+'</svg>';$('#strip').addEventListener('click',e=>{const k=e.target.getAttribute&&e.target.getAttribute('data-k');if(k){st.key=st.key===k?'':k;draw();$('#list').scrollIntoView({behavior:'smooth',block:'start'})}})})();
+D.entities.filter(e=>e.docs[d]&&!e.sev).forEach(e=>{s+='<circle cx="'+x(e.docs[d].ch)+'" cy="'+y+'" r="2.5" fill="var(--line)"><title>'+esc(D.names[e.kind]+' '+chs(e.docs[d].ch))+'</title></circle>'});
+D.entities.filter(e=>e.docs[d]&&e.sev).forEach(e=>{s+='<circle class="dot" tabindex="0" data-k="'+esc(e.key)+'" cx="'+x(e.docs[d].ch)+'" cy="'+y+'" r="4.5" fill="'+col[e.sev]+'" stroke="var(--card)"><title>'+esc(D.names[e.kind]+' '+chs(e.docs[d].ch)+' ('+d+')')+'</title></circle>'})});
+$('#strip').innerHTML=s+'</svg>';const pick=e=>{const k=e.target.getAttribute&&e.target.getAttribute('data-k');if(k){st.key=st.key===k?'':k;draw();$('#obs').scrollIntoView()}};
+$('#strip').addEventListener('click',pick);$('#strip').addEventListener('keydown',e=>{if(e.key==='Enter')pick(e)});
+$('#legend').innerHTML=SEV.map(v=>'<span><i style="background:'+col[v]+'"></i>'+v+'</span>').join('')+'<span><i style="background:var(--line)"></i>No observation</span>'})();
 SEV.forEach(s=>{const b=el('button','chip',s+' ('+cnt(s)+')');b.setAttribute('aria-pressed','true');b.onclick=()=>{st.sev.has(s)?st.sev.delete(s):st.sev.add(s);b.setAttribute('aria-pressed',st.sev.has(s));draw()};$('#sevbar').append(b)});
-$('#chk').innerHTML='<option value="">All types of check</option>'+[...new Set(D.findings.map(f=>f.check))].map(c=>'<option value="'+c+'">'+esc(D.checks[c]||c)+' ('+D.findings.filter(f=>f.check===c).length+')</option>').join('');
-$('#chk').onchange=e=>{st.chk=e.target.value;draw()};$('#q').oninput=e=>{st.q=e.target.value.toLowerCase();draw()};
-$('#clr').onclick=()=>{st={sev:new Set(SEV),chk:'',q:'',key:''};$('#chk').value='';$('#q').value='';document.querySelectorAll('#sevbar .chip').forEach(b=>b.setAttribute('aria-pressed','true'));draw()};
-function card(f){const d=el('details','f '+f.sev);const r=rev[f.id]||{};
-d.innerHTML='<summary><span class="id">'+f.id+'</span><span class="sev">'+f.sev+'</span><span class="t">'+esc(f.title)+'<small>'+esc(D.checks[f.check]||f.check)+(r.status?' · officer: '+esc(r.status):'')+'</small></span><span class="imp">'+(f.impact?inr(f.impact):'')+'</span></summary>';
+$('#chk').innerHTML='<option value="">All types of check</option>'+[...new Set(F.map(f=>f.check))].map(c=>'<option value="'+c+'">'+esc(D.checks[c]||c)+' ('+F.filter(f=>f.check===c).length+')</option>').join('');
+$('#chk').onchange=e=>{st.chk=e.target.value;draw()};$('#sort').onchange=e=>{st.sort=e.target.value;draw()};$('#q').oninput=e=>{st.q=e.target.value.toLowerCase();draw()};
+$('#open').onclick=e=>{st.open=!st.open;e.target.setAttribute('aria-pressed',st.open);draw()};
+$('#clr').onclick=()=>{st={sev:new Set(SEV),chk:'',q:'',key:'',sort:st.sort,open:false};$('#chk').value='';$('#q').value='';$('#open').setAttribute('aria-pressed','false');document.querySelectorAll('#sevbar .chip').forEach(b=>b.setAttribute('aria-pressed','true'));draw()};
+const cells=t=>{const p=t.split(/\s*[|;]\s*/).filter(x=>x!=='');return p.length>2?'<div class="cells">'+p.map(x=>'<span>'+esc(x)+'</span>').join('')+'</div>':'<pre>'+esc(t)+'</pre>'};
+function card(f){const r=rev[f.id]||{},d=el('details','f '+f.sev+(r.status?' done':''));d.id=f.id;
+d.innerHTML='<summary><span class="id">'+f.id+'</span><span class="sev">'+f.sev+'</span><span class="t">'+esc(f.title)+'<small>'+esc(D.checks[f.check]||f.check)+(f.ch?' · '+chs(f.ch):'')+(r.status?' · <b>'+esc(r.status)+'</b>':'')+'</small></span><span class="imp">'+(f.impact?inr(f.impact):'')+'</span></summary>';
 const b=el('div','body');let h='';if(f.detail)h+='<p>'+esc(f.detail)+'</p>';
 const vk=Object.keys(f.values);if(vk.length)h+='<div class="lab">Value in each document</div><table class="v">'+vk.map(k=>'<tr><td>'+esc(k)+'</td><td>'+esc(f.values[k])+'</td></tr>').join('')+'</table>';
 if(f.impact)h+='<div class="lab">Indicative impact</div><p><b>'+inr(f.impact)+'</b>. '+esc(f.impact_note)+'</p>';else if(f.impact_note)h+='<div class="lab">Impact</div><p>'+esc(f.impact_note)+'</p>';
 h+='<div class="lab">Suggested action</div><p>'+esc(f.action)+'</p><div class="lab">Basis</div><p>'+esc(f.basis)+'</p><div class="lab">Evidence</div>';
-h+=f.evidence.map(e=>'<div class="ev"><div class="r">'+esc(e.ref)+'</div>'+(e.img?'<img loading="lazy" alt="Source line in '+esc(e.ref)+'" src="'+e.img+'">':'<pre>'+esc(e.text)+'</pre>')+'</div>').join('');
-h+='<div class="rev"><select aria-label="Officer decision"><option value="">Decision: open</option><option>Accepted</option><option>Rejected</option><option>Needs clarification</option></select><textarea placeholder="Officer remarks" aria-label="Officer remarks"></textarea></div>';
+h+=f.evidence.map(e=>'<div class="ev"><div class="r">'+esc(e.ref)+'</div>'+(e.img?'<img loading="lazy" alt="Source line in '+esc(e.ref)+'" src="'+e.img+'">':(e.text?cells(e.text):''))+'</div>').join('');
+h+='<div class="rev"><select aria-label="Officer decision"><option value="">Decision: undecided</option><option>Accepted</option><option>Rejected</option><option>Needs clarification</option></select><textarea placeholder="Officer remarks" aria-label="Officer remarks"></textarea></div>';
 b.innerHTML=h;d.append(b);const sel=b.querySelector('select'),ta=b.querySelector('textarea');sel.value=r.status||'';ta.value=r.note||'';
-const up=()=>{rev[f.id]={status:sel.value,note:ta.value};save()};sel.onchange=up;ta.oninput=up;return d}
-function draw(){const L=$('#list');L.innerHTML='';const fs=D.findings.filter(f=>st.sev.has(f.sev)&&(!st.chk||f.check===st.chk)&&(!st.key||f.key===st.key)&&(!st.q||JSON.stringify([f.title,f.detail,f.values,f.evidence.map(e=>e.ref)]).toLowerCase().includes(st.q)));
-if(!fs.length){L.append(el('div','empty','No observations match these filters. Clear the filters to see all '+D.findings.length+'.'));return}fs.forEach(f=>L.append(card(f)))}
-draw();
-$('#csv').onclick=()=>{const q=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';const rows=[['ID','Severity','Check','Observation','Impact (Rs)','Officer decision','Officer remarks']].concat(D.findings.map(f=>[f.id,f.sev,D.checks[f.check]||f.check,f.title,f.impact?Math.round(f.impact):'',(rev[f.id]||{}).status||'',(rev[f.id]||{}).note||'']));
-const a=el('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download='milaan-review.csv';a.click()};
-$('#method').textContent='Tables were read from '+D.meta.docs.join(', ')+' and the TCS schedule by deterministic parsers; no language model read or produced any number. Structures were matched across documents by type, chainage and span. Where documents disagree, '+D.meta.precedence+' is assumed to govern; an officer can overrule this. The table shows how many rows each source table yielded against its own serial numbers.';
+const up=()=>{rev[f.id]={status:sel.value,note:ta.value};save();d.classList.toggle('done',!!sel.value);tally()};sel.onchange=up;ta.oninput=up;return d}
+const ord={sev:(a,b)=>0,ch:(a,b)=>(a.ch||9e9)-(b.ch||9e9),type:(a,b)=>(D.checks[a.check]||'').localeCompare(D.checks[b.check]||'')};
+function tally(){const n=F.filter(f=>(rev[f.id]||{}).status).length;$('#count').textContent=n+' of '+F.length+' decided'}
+function draw(){const L=$('#list');L.innerHTML='';const fs=F.filter(f=>st.sev.has(f.sev)&&(!st.chk||f.check===st.chk)&&(!st.key||f.key===st.key)&&(!st.open||!(rev[f.id]||{}).status)&&(!st.q||JSON.stringify([f.id,f.title,f.detail,f.values,f.evidence.map(e=>e.ref)]).toLowerCase().includes(st.q))).slice().sort(ord[st.sort]);
+tally();if(!fs.length){L.append(el('div','empty',F.length?'No observations match these filters. Clear the filters to see all '+F.length+'.':'No observations. The documents read agree with each other on everything checked.'));return}
+if(st.key)L.append(el('div','note','Showing observations for one structure. <a href="#obs" id="unkey">Show all</a>'));fs.forEach(f=>L.append(card(f)));const u=$('#unkey');if(u)u.onclick=()=>{st.key='';draw()}}
+function go(id){st={sev:new Set(SEV),chk:'',q:'',key:'',sort:st.sort,open:false};$('#chk').value='';$('#q').value='';document.querySelectorAll('#sevbar .chip').forEach(b=>b.setAttribute('aria-pressed','true'));draw();const c=document.getElementById(id);if(c){c.open=true;c.scrollIntoView()}}
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('[data-go]');if(a){e.preventDefault();go(a.getAttribute('data-go'))}});
+draw();if(/^#F\d+$/.test(location.hash))go(location.hash.slice(1));
+let ex=false;$('#expand').onclick=e=>{ex=!ex;document.querySelectorAll('#list details').forEach(d=>d.open=ex);e.target.textContent=ex?'Collapse all':'Expand all'};
+$('#print').onclick=()=>{document.querySelectorAll('#list details').forEach(d=>d.open=true);window.print()};
+$('#csv').onclick=()=>{const q=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';const rows=[['ID','Severity','Check','Chainage','Observation','Impact (Rs)','Officer decision','Officer remarks']].concat(F.map(f=>[f.id,f.sev,D.checks[f.check]||f.check,f.ch?chs(f.ch):'',f.title,f.impact?Math.round(f.impact):'',(rev[f.id]||{}).status||'',(rev[f.id]||{}).note||'']));
+const a=el('a');a.href=URL.createObjectURL(new Blob(['﻿'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download='milaan-decisions.csv';a.click()};
+// structure register
+(function(){const docs=M.docs,byKey={};F.forEach(f=>{if(f.key&&!byKey[f.key])byKey[f.key]=f.id});let rs={k:'',d:false};
+$('#rk').innerHTML='<option value="">All structure types</option>'+[...new Set(D.entities.map(e=>e.kind))].map(k=>'<option value="'+k+'">'+esc(D.names[k])+' ('+D.entities.filter(e=>e.kind===k).length+')</option>').join('');
+function rdraw(){const rows=D.entities.filter(e=>(!rs.k||e.kind===rs.k)&&(!rs.d||e.sev));$('#rcount').textContent=rows.length+' of '+D.entities.length+' structures';
+let h='<tr><th>Structure</th>'+docs.map(d=>'<th>'+esc(d)+'</th>').join('')+'<th>Observation</th></tr>';
+rows.forEach(e=>{const first=docs.find(d=>e.docs[d]),ref=e.docs[first];h+='<tr'+(byKey[e.key]?' class="hit" data-go="'+byKey[e.key]+'"':'')+'><td>'+esc(D.names[e.kind])+'</td>';
+docs.forEach(d=>{const v=e.docs[d];if(!v){h+=e.absent.includes(d)?'<td class="abs">not listed</td>':'<td></td>';return}
+const dif=v.ch!==ref.ch||(v.span&&ref.span&&v.span!==ref.span);h+='<td'+(dif?' class="diff"':'')+'>'+chs(v.ch)+(v.span?'<div class="sub" style="font-size:12px">'+esc(v.span)+(v.skew?', skew '+esc(v.skew)+'°':'')+'</div>':'')+'</td>'});
+h+='<td>'+(e.sev?'<span class="tag '+e.sev+'">'+e.sev+'</span>':'')+'</td></tr>'});$('#reg').innerHTML=h}
+$('#rk').onchange=e=>{rs.k=e.target.value;rdraw()};$('#rd').onclick=e=>{rs.d=!rs.d;e.target.setAttribute('aria-pressed',rs.d);rdraw()};rdraw()})();
+$('#methodp').textContent='Tables were read from '+(M.docs.join(', ')||'the documents found')+' by deterministic parsers; no language model read or produced any number. Structures were matched across documents by type, chainage and span. Where documents disagree, '+M.precedence+' is assumed to govern; an officer can overrule this.';
 $('#comp').innerHTML='<tr><th>Document</th><th>Table</th><th>Rows read</th><th>Rows by serial number</th><th>Gaps</th></tr>'+D.comp.map(c=>'<tr><td>'+esc(c.doc)+'</td><td>'+esc(c.table)+'</td><td>'+c.rows+'</td><td>'+c.expected+'</td><td>'+(c.missing_sr.length?esc(c.missing_sr.join(', ')):'none')+'</td></tr>').join('');
-if(D.bench){$('#bench').textContent='Recall was measured by injecting one known error at a time into the extracted data ('+D.bench.trials+' trials, fixed seed '+D.bench.seed+') and rerunning every check. '+D.bench.detected+' were reported. This measures the checks, not the table extraction. On average an injected error produced '+D.bench.mean_unrelated_new_findings+' additional observations of another type.';
+if(D.bench){$('#bench').textContent='Recall was measured by injecting one known error at a time into the extracted data ('+D.bench.trials+' trials, fixed seed '+D.bench.seed+') and rerunning every check: '+D.bench.detected+' were reported. This measures the checks, not the table reading. On average an injected error produced '+D.bench.mean_unrelated_new_findings+' additional observations of another type.';
 const N={shift:'Chainage shifted by 5 to 20 m',span:'One span added',drop:'Structure deleted from one document',skew:'Skew angle changed',cost:'Cost line altered in the report',count:'Summary count altered'};
-$('#benchT').innerHTML='<tr><th>Injected error</th><th>Trials</th><th>Detected</th><th>Recall</th></tr>'+Object.entries(D.bench.by_type).map(([k,v])=>'<tr><td>'+N[k]+'</td><td>'+v.trials+'</td><td>'+v.detected+'</td><td>'+Math.round(v.recall*100)+'%</td></tr>').join('')}
-$('#limits').innerHTML=D.meta.limits.map(l=>'<li>'+esc(l)+'</li>').join('');
+$('#benchT').innerHTML='<tr><th>Injected error</th><th>Trials</th><th>Detected</th><th>Recall</th></tr>'+Object.entries(D.bench.by_type).map(([k,v])=>'<tr><td>'+N[k]+'</td><td>'+v.trials+'</td><td>'+v.detected+'</td><td>'+(Math.round(v.recall*1000)/10)+'%</td></tr>').join('')}
+$('#limitsl').innerHTML=M.limits.map(l=>'<li>'+esc(l)+'</li>').join('');
 </script></body></html>

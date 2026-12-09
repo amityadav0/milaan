@@ -6,8 +6,9 @@ from .sources import SB, MR, CE, PPT, TS
 
 NAMES = {"VUP": "Vehicular Underpass", "LVUP": "Light Vehicular Underpass", "PUP": "Pedestrian/Cattle Underpass", "MNB": "Minor Bridge",
          "MJB": "Major Bridge", "FLY": "Flyover", "FOB": "Foot Over Bridge", "BOXC": "Box Culvert", "PIPEC": "Pipe Culvert", "VIADUCT": "Viaduct"}
-STRUCT = ["FLY", "MJB", "MNB", "VUP", "LVUP", "PUP", "FOB"]
-TOL, FAR = 30, 100
+STRUCT = ["FLY", "MJB", "MNB", "VUP", "LVUP", "PUP", "FOB", "BOXC", "PIPEC"]
+CULVERT = ("BOXC", "PIPEC")
+TOL, FAR = 30, 100   # culverts are closely spaced and alike, so they are never matched beyond TOL
 PRECEDENCE = [SB, CE, MR, PPT]   # assumed order of authority; stated in every action, changeable
 CONS = "Annexure I(c)(iv) of the hackathon notice: structure details must be consistent across schedules, reports and drawings."
 
@@ -32,7 +33,7 @@ def build_entities(sources):
                 if set(a["m"]) & set(b["m"]): continue
                 gap = min(f.ch for f in b["m"].values()) - max(f.ch for f in a["m"].values())
                 ta = {_tot(f) for f in a["m"].values()} - {None}; tb = {_tot(f) for f in b["m"].values()} - {None}
-                if gap <= FAR and (not ta or not tb or ta & tb):
+                if kind not in CULVERT and gap <= FAR and (not ta or not tb or ta & tb):
                     a["m"].update(b["m"]); a["far"] = True; del cl[i + 1]; changed = True; break
         for c in cl:
             ents.append({"kind": kind, "key": f"{kind}@{c['min']}", "ch": c["min"], "m": c["m"], "far": c["far"], "covering": covering})
@@ -59,10 +60,12 @@ def entity_checks(ents, sources):
             imp, note = None, ""
             if CE in missing and k in med: imp, note = med[k], f"No cost provision found; valued at the median estimate for a {nm} in the workbook."
             elif CE in m and SB in missing and m[CE].attrs.get("amount"): imp, note = m[CE].attrs["amount"], "Estimate carries a cost for a structure absent from Schedule B."
-            out.append(Finding("XDOC-MISSING", "Critical", f"{label} is listed in {', '.join(m)} but not in {', '.join(missing)}",
-                f"No {nm} within {FAR} m of this chainage was found in {', '.join(missing)}, which list{'s' if len(missing) == 1 else ''} other structures of this type.",
+            out.append(Finding("XDOC-MISSING", "Major" if k in CULVERT else "Critical", f"{label} is listed in {', '.join(m)} but not in {', '.join(missing)}",
+                f"No {nm} within {TOL if k in CULVERT else FAR} m of this chainage was found in {', '.join(missing)}, which list{'s' if len(missing) == 1 else ''} other structures of this type.",
                 ev, {d: ch_s(f.ch) for d, f in m.items()} | {d: "absent" for d in missing},
-                f"Add the structure to {', '.join(missing)} or remove it from the others. {_gov(list(m))} is taken as governing.", CONS, imp, note, e["key"], e["ch"]))
+                (f"Schedule B defines the contract scope. If the structure is to be built, add it to Schedule B; if not, remove it and its cost from {', '.join(m)}."
+                 if SB in missing else f"Add the structure to {', '.join(missing)}, or remove it from {', '.join(m)} if it has been dropped. {_gov(list(m))} is taken as governing."),
+                CONS, imp, note, e["key"], e["ch"]))
         chs = {d: f.ch for d, f in m.items()}
         if len(set(chs.values())) > 1:
             spread = max(chs.values()) - min(chs.values())
@@ -98,13 +101,14 @@ def entity_checks(ents, sources):
                     if amt and CE in tot and tot[CE]:
                         ref = tot.get(SB, max(tot.values())); imp = abs(ref - tot[CE]) / tot[CE] * amt
                         note = f"Estimate amount {inr(amt)} for {tot[CE]:g} m, scaled to the {abs(ref - tot[CE]):g} m difference in total length."
-                    out.append(Finding("XDOC-SPAN", "Critical", f"{label}: total length differs ({', '.join(f'{t:g} m' for t in sorted(set(tot.values())))})",
+                    out.append(Finding("XDOC-SPAN", "Major" if k in CULVERT else "Critical", f"{label}: total length differs ({', '.join(f'{t:g} m' for t in sorted(set(tot.values())))})",
                         det, ev, vals, f"Scope and estimate must describe one structure; {_gov(list(sp))} states {span_str(sp[_gov(list(sp))])}. Correct whichever is superseded.",
                         CONS, imp, note, e["key"], e["ch"]))
         sk = {d: (f.attrs.get("skew") or 0) for d, f in m.items() if f.attrs.get("has_skew_col")}
         if len(set(sk.values())) > 1:
-            out.append(Finding("XDOC-SKEW", "Major", f"{label}: skew angle differs ({', '.join(str(v) + '°' for v in sorted(set(sk.values())))})",
-                "; ".join(f"{d}: {v}°" if v else f"{d}: none stated" for d, v in sk.items()) + ".", [m[d].src for d in sk], {d: f"{v}°" for d, v in sk.items()},
+            show = lambda v: f"{v}°" if v else "none stated"
+            out.append(Finding("XDOC-SKEW", "Major", f"{label}: skew angle differs ({', '.join(show(v) for v in sorted(set(sk.values())))})",
+                "; ".join(f"{d}: {show(v)}" for d, v in sk.items()) + ".", [m[d].src for d in sk], {d: show(v) for d, v in sk.items()},
                 "Confirm skew from the GAD; skew changes deck area and bearing layout.", CONS, None, "", e["key"], e["ch"]))
         pr = {d: f.attrs["proposal"] for d, f in m.items() if f.attrs.get("proposal") in ("new", "reconstruction")}
         if len(set(pr.values())) > 1:
@@ -228,6 +232,11 @@ def misc_checks(sources, t_sb, limits):
                 f"Example row: {xt[0].src.text}. The sheet appears to be carried over from another project or an old revision.", [f.src for f in xt[:2]], {"rows": len(xt), "matching": hit},
                 "Confirm no live formula reads this sheet, then delete it.", "Document hygiene; no clause relied on.", None, "", "LEFT@XTCS"))
     for f in sources.get(CE, []):
+        if f.kind == "HARDCODED":
+            out.append(Finding("HARDCODED", "Advisory", f"Sub-estimate {f.attrs['item']} ({f.attrs['name']}) is a typed figure of {inr(f.attrs['amount'])}, not a formula",
+                f"{f.attrs['formulas']} other lines of the cost summary are formulas that read their own sub-estimate sheet. This line is a number typed into the summary, so no measurement sheet supports it.",
+                [f.src], {"amount": inr(f.attrs["amount"])}, "Attach the basis of this amount (quotation, rate analysis or sub-estimate), or mark it as a lump-sum provision.",
+                "Annexure I(a) of the notice: arithmetic and quantity checks; every estimate line should trace to its measurement.", None, "", f"HARD@{f.attrs['item']}"))
         if f.kind == "WBMETA" and f.attrs["hidden"]:
             h = f.attrs["hidden"]
             out.append(Finding("HIDDEN", "Advisory", f"Cost workbook has {len(h)} hidden sheets out of {f.attrs['sheets']}",
@@ -285,6 +294,7 @@ def group_class(F):
     return out
 
 def run_checks(sources, t_sb, t_ts, limits):
+    sources = {d: fs for d, fs in sources.items()}
     ents = build_entities({d: [f for f in fs if f.kind in STRUCT] for d, fs in sources.items()})
     comp, ok = completeness(sources)
     F = entity_checks(ents, sources) + count_checks(sources, ok) + cost_checks(sources) + tcs_checks(t_sb, t_ts, ents) + misc_checks(sources, t_sb, limits)

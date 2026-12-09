@@ -15,6 +15,7 @@ def run(sources, t_sb, t_ts, limits, n=300, seed=7):
     ents = build_entities({d: [f for f in fs if f.kind in STRUCT] for d, fs in sources.items()})
     multi = [(d, f) for e in ents if len(e["m"]) >= 2 for d, f in e["m"].items()]
     res, noise = Counter(), []
+    if not multi: return None                      # nothing is listed in two documents, so there is nothing to seed
     for _ in range(n):
         typ = rnd.choice(list(EXPECT))
         S = copy.deepcopy(sources)
@@ -29,9 +30,13 @@ def run(sources, t_sb, t_ts, limits, n=300, seed=7):
             if not f.attrs.get("has_skew_col"): continue
             f.attrs["skew"] = (f.attrs.get("skew") or 0) + 10
         elif typ == "cost":
-            c = [x for x in S["Main Report"] if x.kind == "COST"]; x = rnd.choice(c); x.attrs["amount"] += rnd.choice([250000, 1500000, -900000])
+            c = [x for x in S.get("Main Report", []) if x.kind == "COST"]
+            if not c: continue
+            x = rnd.choice(c); x.attrs["amount"] += rnd.choice([250000, 1500000, -900000])
         elif typ == "count":
-            c = [x for dd in S for x in S[dd] if x.kind == "COUNT"]; x = rnd.choice(c); x.attrs["n"] += 1
+            c = [x for dd in S for x in S[dd] if x.kind == "COUNT"]
+            if not c: continue
+            x = rnd.choice(c); x.attrs["n"] += 1
         new = _sig(run_checks(S, t_sb, t_ts, limits)[1]) - base
         hit = any(k in EXPECT[typ] for k, _, _ in new)
         res[(typ, hit)] += 1
@@ -41,4 +46,5 @@ def run(sources, t_sb, t_ts, limits, n=300, seed=7):
         h, m = res[(typ, True)], res[(typ, False)]
         if h + m: out[typ] = {"trials": h + m, "detected": h, "recall": round(h / (h + m), 3)}
     tot = sum(v["trials"] for v in out.values()); det = sum(v["detected"] for v in out.values())
+    if not tot: return None
     return {"by_type": out, "trials": tot, "detected": det, "recall": round(det / tot, 3), "mean_unrelated_new_findings": round(sum(noise) / max(1, len(noise)), 2), "seed": seed}

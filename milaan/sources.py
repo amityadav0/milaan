@@ -25,7 +25,12 @@ SB_SECTIONS = [
     (r"^\s*2\.9\.3\s+Light Vehicle", "LVUP", "new", "2.9.3"), (r"^\s*2\.9\.4\s+Small Vehicle", "SVUP", "new", "2.9.4"),
     (r"^\s*2\.9\.5\s+Cattle", "PUP", "new", "2.9.5"), (r"^\s*2\.9\.6\s", None, "", ""), (r"^\s*2\.9\.8\s+Flyover", "FLY", "new", "2.9.8"),
     (r"^\s*2\.10\s", None, "", ""),
+    (r"^\s*7\.2\.2\s", "PIPEC", "new", "7.2.2"), (r"^\s*7\.2\.3\s", None, "", ""),
+    (r"^\s*7\.2\.5\s", "BOXC", "new", "7.2.5"), (r"^\s*7\.2\.6\s", None, "", ""),
+    (r"^\s*7\.2\.8\s", "BOXC", "reconstruction", "7.2.8"), (r"^\s*7\.2\.9\s", None, "", ""),
     (r"^\s*7\.3\.1\s", "MNB", "reconstruction", "7.3.1"), (r"^\s*\(ii\)\s+Existing narrow", None, "", ""),
+    # canal syphons are scheduled with the bridges but estimated as box culverts
+    (r"^\s*\(iii\)\s+Existing canal syphon", "BOXC", "reconstruction", "7.3.1 (iii) canal syphon"),
     (r"^\s*A\.\s+Major Bridges \(Main", "MJB", "new", "7.3.2 A"), (r"^\s*B\.\s+Minor Bridges \(Main", "MNB", "new", "7.3.2 B"),
     (r"^\s*7\.(3\.[3-9]|4|5)\s", None, "", ""), (r"^\s*C\.\s", None, "", ""),
 ]
@@ -49,7 +54,7 @@ def schedule_b(pages):
                 if not c: continue
                 m = (None, m2[1], c.group(1), c.group(2), m2[2])
             rest = m[4]; sp = parse_spans(rest)
-            a = {"sr": int(m[1]), "spans": sp, "skew": _skew(rest), "has_skew_col": cur in ("MNB", "MJB"), "proposal": prop}
+            a = {"sr": int(m[1]), "spans": sp, "skew": _skew(rest), "has_skew_col": cur in ("MNB", "MJB", "VUP", "LVUP", "PUP", "SVUP"), "proposal": prop}
             if sp and (cur == "MJB" or sec == "7.3.1"):
                 end = re.search(r"\d+\s*[xX]\s*[\d.]+", rest).end()
                 t = re.search(r"\s(\d+(?:\.\d+)?)", rest[end:])
@@ -57,8 +62,8 @@ def schedule_b(pages):
             out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(SB, p, l, ln.strip(), "clause " + sec), attrs=a))
     return out
 
-MR_CAPS = [("Table 6-9 Proposed Flyover", "FLY"), ("Table 6-10 Proposed VUP", "VUP"),
-           ("Table 6-11 Proposed LVUP", "LVUP"), ("Table 6-12 Proposed PUP", "PUP"), ("Table 6-13 Proposed FOB", "FOB")]
+MR_CAP = re.compile(r"Table\s+[\d.-]+\s+Proposed\s+(Flyover|VUP|LVUP|PUP|FOB)", re.I)
+MR_KIND = {"flyover": "FLY", "vup": "VUP", "lvup": "LVUP", "pup": "PUP", "fob": "FOB"}
 LABELS = {"Flyover": "FLY", "Flyovers": "FLY", "Major Bridge": "MJB", "Major Bridges": "MJB", "Minor Bridge": "MNB",
           "Minor Bridges": "MNB", "VUP": "VUP", "LVUP": "LVUP", "PUP": "PUP", "Vehicular": "VUP", "Light Vehicular": "LVUP",
           "Pedestrian": "PUP", "Foot Over": "FOB", "FOB": "FOB", "Box Culvert": "BOXC", "Box Culverts": "BOXC",
@@ -73,16 +78,19 @@ def _label(text, exact=False):
     return None
 
 def main_report(pages):
-    out, cur, ctx = [], None, ""
+    out, cur, ctx, ctxkind = [], None, "", ""
     pl = list(pages)
     for i, (p, l, ln) in enumerate(pl):
         if "...." in ln: continue
-        cap = re.search(r"Table (\d+-\d+)\s+(.+)", ln)
-        if cap: ctx = "Table " + cap.group(1)
+        cap = re.search(r"Table\s+([\d.-]+)\s+(.+)", ln)
         hit = False
-        for c, kind in MR_CAPS:
-            if c in ln: cur = kind; hit = True
-        if re.match(r"^\s*6\.7\.\s", ln) or (cap and not hit): cur = None if not hit else cur
+        if cap:
+            ctx = "Table " + cap.group(1); title = cap.group(2).lower()
+            ctxkind = "key" if ("key features" in title and "propos" in title) else ("improve" if "improvement to structures" in title else "")
+            mk = MR_CAP.search(ln)
+            cur = MR_KIND[mk.group(1).lower()] if mk else None
+            hit = bool(mk)
+        if re.match(r"^\s*\d+\.\d+\.?\s+[A-Z]", ln) and cur and not ROW.match(ln): cur = None
         if hit: continue
         if cur:
             m = ROW.match(ln)
@@ -93,7 +101,7 @@ def main_report(pages):
                     sp = [(int(a), float(b)) for a, b in SPAN.findall(near)] or None
                 out.append(Fact(cur, int(m[2]) * 1000 + int(m[3]), Src(MR, p, l, ln.strip(), ctx),
                                 attrs={"sr": int(m[1]), "spans": sp, "skew": _skew(rest), "has_skew_col": cur != "FLY", "proposal": "new"}))
-        if ctx in ("Table 6-2", "Table 6-8"):
+        if ctxkind:
             nos = re.findall(r"(\d+)\s*Nos\.?", ln)
             if nos:
                 lab = _label(ln)
@@ -102,7 +110,7 @@ def main_report(pages):
                         if 0 <= j < len(pl):
                             lab = _label(pl[j][2], exact=True)
                             if lab: break
-                if lab and ctx == "Table 6-2":
+                if lab and ctxkind == "key":
                     out.append(Fact("COUNT", None, Src(MR, p, l, ln.strip(), ctx), attrs={"of": lab, "n": int(nos[-1]), "pop": "proposed"}))
                 elif lab:
                     # Table 6-8 columns: Retain | Widening | Reconstruction | New Construction | Total
@@ -137,47 +145,79 @@ def main_report(pages):
             out.append(Fact("LENGTH", None, Src(MR, p, l, ln.strip()), attrs={"km": float(m.group(1)), "raw": m.group(1)}))
     return out
 
+def _sheet(wb, *keys, exact=None):
+    for ws in wb.worksheets:
+        t = ws.title.strip().lower()
+        if exact and t == exact: return ws
+        if not exact and all(k in t for k in keys): return ws
+    return None
+
 def cost_xlsx(path):
     out = []
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    KM = {"vup": "VUP", "lvup": "LVUP", "pup": "PUP", "flyover": "FLY", "fob": "FOB", "svup": "SVUP", "minor bridge": "MNB", "major bridge": "MJB"}
+    KM = {"vup": "VUP", "lvup": "LVUP", "pup": "PUP", "flyover": "FLY", "fob": "FOB", "svup": "SVUP", "minor bridge": "MNB", "major bridge": "MJB",
+          "box culvert": "BOXC", "pipe culvert": "PIPEC"}
     num = lambda v: float(v) if isinstance(v, (int, float)) else (float(v) if isinstance(v, str) and re.fullmatch(r"[\d.]+", v.strip()) else None)
-    for sheet in ("Grade Separator", "Bridge"):
-        ws = wb[sheet]
+    prop = lambda v: "new" if "new" in str(v or "").lower() else ("reconstruction" if "reconstruct" in str(v or "").lower() else "")
+    txt = lambda r, n=12: " | ".join(str(round(x, 2) if isinstance(x, float) else x) for x in r[:n] if x is not None)
+    ws = _sheet(wb, "grade", "sep")
+    if ws is not None:
         for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
-            if len(r) < 8 or num(r[1]) is None or not isinstance(r[2], str): continue
+            if len(r) < 7 or num(r[1]) is None or not isinstance(r[2], str): continue
             kind = KM.get(r[2].strip().lower()); c = num(r[1])
-            if not kind or c < 100000: continue
-            a = {"sr": r[0], "has_skew_col": sheet == "Bridge"}
-            if sheet == "Grade Separator":
-                a.update(spans=parse_spans(r[3]), proposal=str(r[4] or "").lower(), amount=num(r[5]), area=num(r[6]), skew=None)
+            if not kind or c < 1000: continue
+            out.append(Fact(kind, int(c), Src(CE, 0, ri, txt(r), ws.title), attrs={"sr": r[0], "has_skew_col": False, "spans": parse_spans(r[3]),
+                            "proposal": prop(r[4]), "amount": num(r[5]), "area": num(r[6]), "skew": None}))
+    ws = _sheet(wb, exact="bridge")
+    if ws is not None:
+        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
+            if len(r) < 11 or num(r[1]) is None or not isinstance(r[2], str): continue
+            kind = KM.get(r[2].strip().lower()); c = num(r[1])
+            if not kind or c < 1000: continue
+            n, sp = num(r[4]), num(r[6])
+            out.append(Fact(kind, int(c), Src(CE, 0, ri, txt(r), ws.title if kind == "MNB" else ws.title + " (major)"), attrs={"sr": r[0], "has_skew_col": True,
+                            "spans": [(int(n), sp)] if n and sp else None, "proposal": prop(r[7]), "width": num(r[8]), "area": num(r[9]), "amount": num(r[10]),
+                            "skew": int(num(r[3])) if num(r[3]) else None}))
+    ws = _sheet(wb, exact="culvert")
+    if ws is not None:
+        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
+            if len(r) < 22 or not isinstance(r[2], str) or num(r[8]) is None: continue
+            kind = KM.get(r[2].strip().lower())
+            if not kind: continue
+            n, sp = num(r[11]), num(r[13])
+            out.append(Fact(kind, int(num(r[8])), Src(CE, 0, ri, txt([r[0], r[2], r[8], r[11], r[12], r[13], r[20], r[21]]), ws.title + (" (pipe)" if kind == "PIPEC" else " (box)")),
+                            attrs={"sr": r[0], "has_skew_col": False, "spans": [(int(n), sp)] if n and sp else None, "proposal": prop(r[20]), "amount": num(r[21]), "skew": None}))
+    ws = next((w for w in wb.worksheets if w.title.strip().lower().startswith("recap") and w.sheet_state == "visible"), None)
+    if ws is not None:
+        for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
+            d = str(r[1] or "") if len(r) > 2 else ""
+            m = re.match(r"Sub Estimate No\.\s*(\w+)\s*:\s*(.+)", d)
+            amt = num(r[2]) if len(r) > 2 else None
+            if m and amt is not None:
+                out.append(Fact("COST", None, Src(CE, 0, ri, f"{d.strip()} | {amt:.2f}", ws.title), attrs={"item": m.group(1), "name": m.group(2).strip(), "amount": amt}))
             else:
-                n, s = num(r[4]), num(r[6])
-                a.update(spans=[(int(n), s)] if n and s else None, proposal=str(r[7] or "").lower(), width=num(r[8]), area=num(r[9]), amount=num(r[10]),
-                         skew=int(num(r[3])) if num(r[3]) else None)
-            a["proposal"] = "new" if "new" in a["proposal"] else ("reconstruction" if "reconstruct" in a["proposal"] else a["proposal"])
-            txt = " | ".join(str(round(x, 2) if isinstance(x, float) else x) for x in r[:12] if x is not None)
-            out.append(Fact(kind, int(c), Src(CE, 0, ri, txt, sheet if sheet != "Bridge" else ("Bridge" if kind == "MNB" else "Bridge (major)")), attrs=a))
-    ws = wb["RECAP (HAM)"]
-    for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
-        d = str(r[1] or "") if len(r) > 2 else ""
-        m = re.match(r"Sub Estimate No\.\s*(\w+)\s*:\s*(.+)", d)
-        amt = num(r[2]) if len(r) > 2 else None
-        if m and amt is not None:
-            out.append(Fact("COST", None, Src(CE, 0, ri, f"{d.strip()} | {amt:.2f}", "RECAP (HAM)"), attrs={"item": m.group(1), "name": m.group(2).strip(), "amount": amt}))
-        else:
-            cells = list(r[:6])
-            for ci, c in enumerate(cells):
-                if isinstance(c, str) and c.strip() == "Total Civil Cost:":
-                    a2 = next((num(x) for x in cells[ci + 1:] if num(x) is not None), None)
-                    if a2: out.append(Fact("COST", None, Src(CE, 0, ri, f"Total Civil Cost: | {a2:.2f}", "RECAP (HAM)"), attrs={"item": "TOTAL", "name": "Total Civil Cost", "amount": a2}))
+                cells = list(r[:6])
+                for ci, c in enumerate(cells):
+                    if isinstance(c, str) and c.strip() == "Total Civil Cost:":
+                        a2 = next((num(x) for x in cells[ci + 1:] if num(x) is not None), None)
+                        if a2: out.append(Fact("COST", None, Src(CE, 0, ri, f"Total Civil Cost: | {a2:.2f}", ws.title), attrs={"item": "TOTAL", "name": "Total Civil Cost", "amount": a2}))
+        # amounts typed in as numbers where the other lines are formulas
+        try:
+            wf = openpyxl.load_workbook(path, read_only=True, data_only=False)[ws.title]
+            rows = list(wf.iter_rows(values_only=True)); lab = {f.src.line: f for f in out if f.kind == "COST"}
+            formulas = sum(1 for ri, r in enumerate(rows, 1) if ri in lab and len(r) > 2 and isinstance(r[2], str) and r[2].startswith("="))
+            for ri, r in enumerate(rows, 1):
+                if ri in lab and len(r) > 2 and isinstance(r[2], (int, float)) and formulas >= 3:
+                    out.append(Fact("HARDCODED", None, Src(CE, 0, ri, f"{lab[ri].attrs['name']} | {r[2]} (typed value, not a formula)", ws.title), attrs={"item": lab[ri].attrs["item"], "name": lab[ri].attrs["name"], "amount": float(r[2]), "formulas": formulas}))
+        except Exception:
+            pass
     hidden = [w.title for w in wb.worksheets if w.sheet_state != "visible"]
     out.append(Fact("WBMETA", None, Src(CE, 0, 0, "", "workbook"), attrs={"sheets": len(wb.sheetnames), "hidden": hidden}))
-    if "TCS Schedule" in wb.sheetnames:
-        ws = wb["TCS Schedule"]
+    ws = _sheet(wb, "tcs", "schedule")
+    if ws is not None:
         for ri, r in enumerate(ws.iter_rows(values_only=True), 1):
             if len(r) > 5 and num(r[1]) and num(r[2]) and num(r[1]) > 1000:
-                out.append(Fact("XTCS", int(num(r[1])), Src(CE, 0, ri, f"{r[1]} | {r[2]} | {r[4]} | {r[5]}", "TCS Schedule"), ch_to=int(num(r[2])),
+                out.append(Fact("XTCS", int(num(r[1])), Src(CE, 0, ri, f"{r[1]} | {r[2]} | {r[4]} | {r[5]}", ws.title), ch_to=int(num(r[2])),
                                 attrs={"tcs": str(r[4]), "desc": str(r[5]), "state": ws.sheet_state}))
     return out
 
